@@ -1544,7 +1544,7 @@ func (ui *UI) pumpHexViewerState(gtx layout.Context, st *fileViewerState) {
 				st.hex.mergeBuffer(res.start, res.data, maxKeep)
 				st.hex.offsetDigits = viewerHexOffsetDigits(res.size)
 				st.hex.clampTop()
-				st.captureWatchState()
+				ui.refreshFileViewerWatchBaseline(st)
 			}
 			gtx.Execute(op.InvalidateCmd{})
 		default:

@@ -214,6 +214,7 @@ type UI struct {
 	filePerm                     *filePermState
 	multiRename                  *multiRenameState
 	fileViewer                   *fileViewerState
+	viewerOpen                   viewerOpenState
 	customCommandEditor          *customCommandEditorState
 	helpModal                    *helpModalState
 	settingsModal                *settingsModalState

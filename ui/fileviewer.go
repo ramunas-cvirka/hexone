@@ -40,6 +40,7 @@ import (
 	"gioui.org/op"
 	"gioui.org/unit"
 	"gioui.org/widget"
+	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/text/encoding/charmap"
 )
@@ -235,6 +236,9 @@ type fileViewerState struct {
 	watchExists      bool
 	watchSize        int64
 	watchModTime     time.Time
+	watchCh          chan fileViewerWatchResult
+	watchSeq         int
+	watchInFlight    bool
 	fileSelection    streamSelectionState
 	commandSelection streamSelectionState
 	pendingSelection string
@@ -832,29 +836,33 @@ func (ui *UI) startFileViewer(idx int, now time.Time) {
 		return
 	}
 
-	var remote *paneSSHSession
+	// Any F3 replaces an open still waiting on a remote server.
+	ui.cancelPendingFileViewerOpen()
 	if pane.remoteConnected() {
-		remote = pane.remote.clone()
+		remote := pane.remote.clone()
 		if remote == nil {
 			pane.setNotice("remote session is not connected", now)
 			return
 		}
+		ui.startRemoteFileViewerOpen(idx, pane, *entry, remote, now)
+		return
 	}
-	if ok, notice := viewerSymlinkTargetAvailable(entry, remote); !ok {
-		if remote != nil {
-			remote.close()
-		}
+	if ok, notice := viewerSymlinkTargetAvailable(entry); !ok {
 		pane.setNotice(notice, now)
 		return
 	}
-	if ok, notice := viewerFileOpenable(entry, remote); !ok {
-		if remote != nil {
-			remote.close()
-		}
+	if ok, notice := viewerFileOpenable(entry); !ok {
 		pane.setNotice(notice, now)
 		return
 	}
+	ui.openFileViewer(idx, entry, nil, nil, now)
+}
 
+// openFileViewer builds the viewer for an entry already known to be openable.
+// info is the file's stat when the caller has one (a remote open took it off
+// the frame); nil stats here, which is only cheap for a local file.
+func (ui *UI) openFileViewer(idx int, entry *filesys.Entry, remote *paneSSHSession, info os.FileInfo, now time.Time) {
+	pane := ui.filePanes[idx]
 	st := &fileViewerState{
 		pane:                idx,
 		path:                entry.Path,
@@ -870,14 +878,20 @@ func (ui *UI) startFileViewer(idx int, now time.Time) {
 	st.mode = "file"
 	st.command = "cat {path}"
 	st.autoRefresh = viewerDefaultAutoRefresh
-	st.captureWatchState()
+	size := int64(-1)
+	if info != nil {
+		size = info.Size()
+		st.setWatchBaseline(fileViewerWatchResult{exists: true, size: info.Size(), modTime: info.ModTime()})
+	} else {
+		st.captureWatchState()
+	}
 	if ui != nil && ui.fmCfg != nil {
 		cfg := ui.fmCfg.Viewer
 		st.autoRefresh = cfg.CommandAutoRefresh
 		st.fileEncoding = fm.NormalizeViewerFileEncoding(cfg.FileEncoding)
-		st.mode, st.command = ui.viewerInitialModeAndCommand(st.path, st.remote, cfg.Command)
+		st.mode, st.command = ui.viewerInitialModeAndCommandSized(st.path, st.remote, cfg.Command, size)
 	} else {
-		st.mode, st.command = ui.viewerInitialModeAndCommand(st.path, st.remote, st.command)
+		st.mode, st.command = ui.viewerInitialModeAndCommandSized(st.path, st.remote, st.command, size)
 	}
 	st.commandInfinite = st.mode == "command" && viewerCommandLooksInfinite(st.command)
 	if st.name == "" {
@@ -924,21 +938,13 @@ func (ui *UI) startFileViewer(idx int, now time.Time) {
 	ui.startFileViewerLoad(now)
 }
 
-func viewerSymlinkTargetAvailable(entry *filesys.Entry, remote *paneSSHSession) (bool, string) {
+// viewerSymlinkTargetAvailable and viewerFileOpenable check a local entry on
+// the frame. A remote entry is checked by probeRemoteViewerFile off it.
+func viewerSymlinkTargetAvailable(entry *filesys.Entry) (bool, string) {
 	if entry == nil || !entry.IsSymlink {
 		return true, ""
 	}
-	if remote == nil {
-		if _, err := os.Stat(entry.Path); err != nil {
-			return false, viewerSymlinkTargetMissingNotice(entry.LinkTarget)
-		}
-		return true, ""
-	}
-	client := remote.sftpClient()
-	if client == nil {
-		return false, "sftp session is not connected"
-	}
-	if _, err := client.Stat(entry.Path); err != nil {
+	if _, err := os.Stat(entry.Path); err != nil {
 		return false, viewerSymlinkTargetMissingNotice(entry.LinkTarget)
 	}
 	return true, ""
@@ -952,41 +958,22 @@ func viewerSymlinkTargetMissingNotice(target string) string {
 	return "link target does not exist: " + target
 }
 
-func viewerFileOpenable(entry *filesys.Entry, remote *paneSSHSession) (bool, string) {
+func viewerFileOpenable(entry *filesys.Entry) (bool, string) {
 	if entry == nil || strings.TrimSpace(entry.Path) == "" {
 		return true, ""
 	}
-	if remote == nil {
-		info, err := filesys.StatLocalPath(entry.Path)
-		if err != nil {
-			return false, viewerOpenFailedNotice(entry.Path, err)
-		}
-		if !info.Mode().IsRegular() {
-			return false, viewerUnsupportedFileNotice(entry.Path, info.Mode())
-		}
-		reader, _, err := filesys.OpenLocalPath(entry.Path)
-		if err != nil {
-			return false, viewerOpenFailedNotice(entry.Path, err)
-		}
-		_ = reader.Close()
-		return true, ""
-	}
-	client := remote.sftpClient()
-	if client == nil {
-		return false, "sftp session is not connected"
-	}
-	info, err := client.Stat(entry.Path)
+	info, err := filesys.StatLocalPath(entry.Path)
 	if err != nil {
 		return false, viewerOpenFailedNotice(entry.Path, err)
 	}
 	if !info.Mode().IsRegular() {
 		return false, viewerUnsupportedFileNotice(entry.Path, info.Mode())
 	}
-	file, err := client.Open(entry.Path)
+	reader, _, err := filesys.OpenLocalPath(entry.Path)
 	if err != nil {
 		return false, viewerOpenFailedNotice(entry.Path, err)
 	}
-	_ = file.Close()
+	_ = reader.Close()
 	return true, ""
 }
 
@@ -1418,6 +1405,7 @@ func (ui *UI) pumpFileViewerState(gtx layout.Context) {
 	ui.pumpHexViewerState(gtx, st)
 	ui.pumpFileViewerFindState(gtx, st)
 	ui.pumpFileViewerSaveState(gtx, st)
+	ui.pumpFileViewerWatch(gtx, st)
 	if st.resultCh == nil {
 		return
 	}
@@ -1481,7 +1469,7 @@ func (ui *UI) pumpFileViewerState(gtx layout.Context) {
 		}
 		ui.refreshFileViewerFind(gtx.Now, true)
 		st.markUpdated(gtx.Now)
-		st.captureWatchState()
+		ui.refreshFileViewerWatchBaseline(st)
 		gtx.Execute(op.InvalidateCmd{})
 	}
 
@@ -1618,7 +1606,7 @@ func (ui *UI) pumpFileViewerState(gtx layout.Context) {
 			}
 			ui.refreshFileViewerFind(gtx.Now, true)
 			st.markUpdated(gtx.Now)
-			st.captureWatchState()
+			ui.refreshFileViewerWatchBaseline(st)
 			ui.scheduleFileViewerWatch(gtx)
 			gtx.Execute(op.InvalidateCmd{})
 		default:
@@ -1660,17 +1648,139 @@ func (ui *UI) scheduleFileViewerWatch(gtx layout.Context) {
 			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(33 * time.Millisecond)})
 			return
 		}
-		if st.watchChanged() {
+		if !st.watchInFlight {
+			ui.startFileViewerWatchStat(st, false)
+		}
+	}
+	gtx.Execute(op.InvalidateCmd{At: st.nextWatchCheck})
+}
+
+// fileViewerWatchResult is one stat of the viewed file, taken off the frame.
+// Over SFTP a stat is a network round trip; taken inline it stalled a frame
+// every watch interval, which read as scroll stutter and made drag-select
+// autoscroll lurch.
+type fileViewerWatchResult struct {
+	seq int
+	// capture refreshes the baseline after a load or save and never reloads.
+	capture bool
+	exists  bool
+	size    int64
+	modTime time.Time
+}
+
+// viewerWatchTarget is what a watch worker needs to stat the file, resolved on
+// the frame so the worker never touches viewer or session state.
+type viewerWatchTarget struct {
+	path   string
+	remote bool
+	client *sftp.Client
+}
+
+var statViewerWatchTargetFunc = statViewerWatchTarget
+
+func statViewerWatchTarget(target viewerWatchTarget) (os.FileInfo, error) {
+	if !target.remote {
+		if filesys.ArchiveMemberPath(target.path) {
+			return filesys.StatLocalPath(target.path)
+		}
+		return filesys.StatLocalFilesystemPath(target.path)
+	}
+	if target.client == nil {
+		return nil, errors.New("sftp session is not connected")
+	}
+	return target.client.Stat(target.path)
+}
+
+func (st *fileViewerState) watchTarget() viewerWatchTarget {
+	target := viewerWatchTarget{path: st.path, remote: st.remote != nil}
+	if target.remote {
+		target.client = st.remote.sftpClient()
+	}
+	return target
+}
+
+// startFileViewerWatchStat stats the file on a worker. A baseline capture
+// supersedes whatever is in flight: an older check saw the file before the
+// load or save that asked for the capture, and must not be compared against it.
+func (ui *UI) startFileViewerWatchStat(st *fileViewerState, capture bool) {
+	if st == nil {
+		return
+	}
+	if st.watchCh == nil {
+		st.watchCh = make(chan fileViewerWatchResult, 2)
+	}
+	st.watchSeq++
+	st.watchInFlight = true
+	seq := st.watchSeq
+	ch := st.watchCh
+	target := st.watchTarget()
+	stat := statViewerWatchTargetFunc
+	go func() {
+		res := fileViewerWatchResult{seq: seq, capture: capture}
+		if info, err := stat(target); err == nil {
+			res.exists = true
+			res.size = info.Size()
+			res.modTime = info.ModTime()
+		}
+		sendViewerWatchResult(ch, res)
+		ui.invalidateFromWorker()
+	}()
+}
+
+func (ui *UI) refreshFileViewerWatchBaseline(st *fileViewerState) {
+	ui.startFileViewerWatchStat(st, true)
+}
+
+func sendViewerWatchResult(ch chan fileViewerWatchResult, res fileViewerWatchResult) {
+	select {
+	case ch <- res:
+	default:
+		select {
+		case <-ch:
+		default:
+		}
+		select {
+		case ch <- res:
+		default:
+		}
+	}
+}
+
+func (ui *UI) pumpFileViewerWatch(gtx layout.Context, st *fileViewerState) {
+	if st == nil || st.watchCh == nil {
+		return
+	}
+	for {
+		select {
+		case res := <-st.watchCh:
+			if res.seq != st.watchSeq {
+				continue
+			}
+			st.watchInFlight = false
+			if res.capture {
+				st.setWatchBaseline(res)
+				continue
+			}
+			// The check was started by an idle file-mode viewer; anything that
+			// began since will refresh the baseline itself when it finishes.
+			if st.loading || st.editMode || st.editDirty || st.saving || st.mode == "command" {
+				continue
+			}
+			changed := st.watchStatChanged(res)
+			st.setWatchBaseline(res)
+			if !changed {
+				continue
+			}
 			st.nextWatchCheck = time.Time{}
 			if st.remote == nil {
 				ui.refreshLocalFilePanesForPath(st.path)
 			}
 			ui.startFileViewerLoad(gtx.Now)
 			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(33 * time.Millisecond)})
+		default:
 			return
 		}
 	}
-	gtx.Execute(op.InvalidateCmd{At: st.nextWatchCheck})
 }
 
 func applyFileViewerContentResult(st *fileViewerState, next string) {
@@ -2043,56 +2153,32 @@ func (st *fileViewerState) updateScrollbarHover(pos image.Point) bool {
 	return old != st.scrollbarHover
 }
 
+// captureWatchState stats synchronously, so it is for opening the viewer only.
+// Anything that runs while frames are live uses refreshFileViewerWatchBaseline.
 func (st *fileViewerState) captureWatchState() {
 	if st == nil {
 		return
 	}
-	info, err := st.statPath()
-	if err != nil {
-		st.watchExists = false
-		st.watchSize = 0
-		st.watchModTime = time.Time{}
-		return
+	res := fileViewerWatchResult{}
+	if info, err := statViewerWatchTargetFunc(st.watchTarget()); err == nil {
+		res.exists = true
+		res.size = info.Size()
+		res.modTime = info.ModTime()
 	}
-	st.watchExists = true
-	st.watchSize = info.Size()
-	st.watchModTime = info.ModTime()
+	st.setWatchBaseline(res)
 }
 
-func (st *fileViewerState) watchChanged() bool {
-	if st == nil {
-		return false
-	}
-	info, err := st.statPath()
-	if err != nil {
-		changed := st.watchExists
-		st.watchExists = false
-		st.watchSize = 0
-		st.watchModTime = time.Time{}
-		return changed
-	}
-	changed := !st.watchExists || st.watchSize != info.Size() || !st.watchModTime.Equal(info.ModTime())
-	st.watchExists = true
-	st.watchSize = info.Size()
-	st.watchModTime = info.ModTime()
-	return changed
+func (st *fileViewerState) setWatchBaseline(res fileViewerWatchResult) {
+	st.watchExists = res.exists
+	st.watchSize = res.size
+	st.watchModTime = res.modTime
 }
 
-func (st *fileViewerState) statPath() (os.FileInfo, error) {
-	if st == nil {
-		return nil, errors.New("viewer state is nil")
+func (st *fileViewerState) watchStatChanged(res fileViewerWatchResult) bool {
+	if !res.exists {
+		return st.watchExists
 	}
-	if st.remote == nil {
-		if filesys.ArchiveMemberPath(st.path) {
-			return filesys.StatLocalPath(st.path)
-		}
-		return filesys.StatLocalFilesystemPath(st.path)
-	}
-	client := st.remote.sftpClient()
-	if client == nil {
-		return nil, errors.New("sftp session is not connected")
-	}
-	return client.Stat(st.path)
+	return !st.watchExists || st.watchSize != res.size || !st.watchModTime.Equal(res.modTime)
 }
 
 func (ui *UI) viewerTextSize() unit.Sp {
@@ -2523,6 +2609,12 @@ func (ui *UI) rememberViewerCommand(st *fileViewerState, cmd string) error {
 }
 
 func (ui *UI) viewerInitialModeAndCommand(path string, remote *paneSSHSession, fallbackCommand string) (string, string) {
+	return ui.viewerInitialModeAndCommandSized(path, remote, fallbackCommand, -1)
+}
+
+// viewerInitialModeAndCommandSized takes the file's size when the caller
+// already has it, or -1 to stat here.
+func (ui *UI) viewerInitialModeAndCommandSized(path string, remote *paneSSHSession, fallbackCommand string, size int64) (string, string) {
 	cmd, matchedRule, matchedTarget := ui.viewerDefaultCommand(path, remote, fallbackCommand)
 	// Markdown is a first-class native preview. F3 must open the rendered
 	// document even when a broad viewer command rule would otherwise match it.
@@ -2537,7 +2629,15 @@ func (ui *UI) viewerInitialModeAndCommand(path string, remote *paneSSHSession, f
 	if ui != nil {
 		cfg = ui.fmCfg
 	}
-	if !viewerPathSupportsUnboundedPreview(path) && viewerPathExceedsMaxLoadLimit(path, remote, viewerMaxLoadBytes(cfg)) {
+	if viewerPathSupportsUnboundedPreview(path) {
+		return "file", cmd
+	}
+	maxBytes := viewerMaxLoadBytes(cfg)
+	exceeds := size > int64(maxBytes)
+	if size < 0 {
+		exceeds = viewerPathExceedsMaxLoadLimit(path, remote, maxBytes)
+	}
+	if exceeds {
 		return "hex", cmd
 	}
 	return "file", cmd

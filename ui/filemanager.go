@@ -869,6 +869,17 @@ func (p *filePaneState) setNoticeFor(msg string, now time.Time, dur time.Duratio
 	p.noticeUntil = now.Add(dur)
 }
 
+// clearNoticeIf clears the notice only while it still says msg, so a notice
+// that has since replaced it stays up.
+func (p *filePaneState) clearNoticeIf(msg string) {
+	if p == nil || msg == "" || p.noticeText != msg {
+		return
+	}
+	p.noticeText = ""
+	p.noticeShownAt = time.Time{}
+	p.noticeUntil = time.Time{}
+}
+
 func (p *filePaneState) beginPathEdit() {
 	if p == nil {
 		return
