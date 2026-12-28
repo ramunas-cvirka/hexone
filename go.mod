@@ -9,10 +9,12 @@ require (
 	github.com/creack/pty v1.1.24
 	github.com/danielgatis/go-ansicode v1.0.14
 	github.com/danielgatis/go-headless-term v1.0.9
+	github.com/go-text/typesetting v0.3.4
 	github.com/klippa-app/go-pdfium v1.19.8
 	github.com/mholt/archives v0.1.5
 	github.com/nwaples/rardecode/v2 v2.3.0
 	github.com/pkg/sftp v1.13.11
+	github.com/tetratelabs/wazero v1.12.0
 	github.com/yuin/goldmark v1.8.5
 	github.com/zalando/go-keyring v0.2.8
 	go.yaml.in/yaml/v4 v4.0.0-rc.6
@@ -37,7 +39,6 @@ require (
 	github.com/dlclark/regexp2/v2 v2.2.2 // indirect
 	github.com/dsnet/compress v0.0.2-0.20230904184137-39efe44ab707 // indirect
 	github.com/fatih/color v1.19.0 // indirect
-	github.com/go-text/typesetting v0.3.4 // indirect
 	github.com/godbus/dbus/v5 v5.2.2 // indirect
 	github.com/golang/protobuf v1.5.4 // indirect
 	github.com/google/uuid v1.6.0 // indirect
@@ -58,7 +59,6 @@ require (
 	github.com/sorairolake/lzip-go v0.3.8 // indirect
 	github.com/spf13/afero v1.15.0 // indirect
 	github.com/stangelandcl/ppmd v0.1.1 // indirect
-	github.com/tetratelabs/wazero v1.12.0 // indirect
 	github.com/u-root/u-root v0.16.0 // indirect
 	github.com/ulikunitz/xz v0.5.15 // indirect
 	github.com/unilibs/uniwidth v0.2.0 // indirect

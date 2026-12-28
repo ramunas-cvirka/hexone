@@ -62,6 +62,7 @@ func (a pdfDocTextPos) less(b pdfDocTextPos) bool {
 
 type pdfDocPageRender struct {
 	img   image.Image
+	op    paint.ImageOp // img as drawn, set by storeRender
 	width int
 }
 
@@ -697,6 +698,7 @@ func (v *pdfDocView) storeRender(page int, render pdfDocPageRender) {
 	if v.pages == nil {
 		v.pages = make(map[int]pdfDocPageRender, 8)
 	}
+	render.op = paint.NewImageOp(render.img)
 	v.pages[page] = render
 }
 
@@ -1850,7 +1852,7 @@ func (ui *UI) paintPDFDocPages(gtx layout.Context, st *fileViewerState) {
 						op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(scale, scale))).Add(gtx.Ops)
 					}
 				}
-				paint.NewImageOp(entry.img).Add(gtx.Ops)
+				entry.op.Add(gtx.Ops)
 				paint.PaintOp{}.Add(gtx.Ops)
 				offset.Pop()
 			}()

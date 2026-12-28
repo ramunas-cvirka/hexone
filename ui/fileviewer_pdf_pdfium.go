@@ -6,10 +6,13 @@
 package ui
 
 import (
+	"bytes"
+	"context"
 	"fmt"
 	"image"
 	"io"
 	"math"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -21,6 +24,7 @@ import (
 	"github.com/klippa-app/go-pdfium/responses"
 	"github.com/klippa-app/go-pdfium/structs"
 	"github.com/klippa-app/go-pdfium/webassembly"
+	"github.com/tetratelabs/wazero/experimental"
 )
 
 const viewerPDFiumPoolTimeout = 30 * time.Second
@@ -30,15 +34,30 @@ func init() {
 	viewerPDFPreviewUsesLocalPath = false
 }
 
+// viewerPDFiumIdleTimeout is how long the engine outlives its last request.
+// Rendered pages are cached by the viewer, so reading one page for longer than
+// this costs a restart (about a second, off the UI thread) further on.
+const viewerPDFiumIdleTimeout = time.Minute
+
+// viewerPDFiumRenderer runs PDFium in a WASM pool. The pool starts on first use
+// and closes when idle: its compiled module otherwise stays for the process's
+// life.
 type viewerPDFiumRenderer struct {
-	initOnce sync.Once
-	pool     pdfium.Pool
-	poolErr  error
+	idleTimeout time.Duration                                 // 0 means viewerPDFiumIdleTimeout
+	allocate    experimental.MemoryAllocatorFunc              // nil means allocatePDFiumMemory
+	start       func(webassembly.Config) (pdfium.Pool, error) // nil means webassembly.Init
+
+	mu        sync.Mutex
+	pool      pdfium.Pool
+	requests  int // requests using pool
+	lastUsed  time.Time
+	idleTimer *time.Timer
 }
 
 func (r *viewerPDFiumRenderer) Available() bool {
-	_, err := r.poolInstance()
-	return err == nil
+	// Path checks run on the frame goroutine. The build includes PDFium,
+	// but its WASM pool is initialized by withDocument on the viewer worker.
+	return true
 }
 
 // withDocument opens the requested document on a pooled instance and calls
@@ -48,10 +67,11 @@ func (r *viewerPDFiumRenderer) withDocument(req viewerPDFRenderRequest, fn func(
 		return fmt.Errorf("pdf preview data is empty")
 	}
 
-	pool, err := r.poolInstance()
+	pool, err := r.acquirePool()
 	if err != nil {
 		return err
 	}
+	defer r.releasePool()
 	instance, err := pool.GetInstance(viewerPDFiumPoolTimeout)
 	if err != nil {
 		return err
@@ -62,7 +82,10 @@ func (r *viewerPDFiumRenderer) withDocument(req viewerPDFRenderRequest, fn func(
 	if req.LocalPath != "" {
 		openReq.FilePath = &req.LocalPath
 	} else {
-		openReq.File = &req.Data
+		// Passing the bytes would copy the whole file into the worker's memory.
+		// With a reader PDFium fetches the parts it needs.
+		openReq.FileReader = bytes.NewReader(req.Data)
+		openReq.FileReaderSize = int64(len(req.Data))
 	}
 	doc, err := instance.OpenDocument(openReq)
 	if err != nil {
@@ -350,9 +373,51 @@ func pdfiumLinkDestPage(instance pdfium.Pdfium, doc references.FPDF_DOCUMENT, li
 	return idx.Index, true
 }
 
+// pdfiumOutlineEnds reports whether the document's outline has an end. A damaged
+// one can point back to itself, and GetBookmarks would follow it forever, with
+// memory growing all the while. PDFium names a bookmark anew on every visit, so
+// a loop shows only by its length.
+func pdfiumOutlineEnds(instance pdfium.Pdfium, doc references.FPDF_DOCUMENT) (bool, error) {
+	const maxBookmarks = 50_000
+	first, err := instance.FPDFBookmark_GetFirstChild(&requests.FPDFBookmark_GetFirstChild{Document: doc})
+	if err != nil {
+		return false, err
+	}
+	var pending []references.FPDF_BOOKMARK
+	if first.Bookmark != nil {
+		pending = append(pending, *first.Bookmark)
+	}
+	for visited := 0; len(pending) > 0; visited++ {
+		if visited == maxBookmarks {
+			return false, nil
+		}
+		bookmark := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		next, err := instance.FPDFBookmark_GetNextSibling(&requests.FPDFBookmark_GetNextSibling{Document: doc, Bookmark: bookmark})
+		if err != nil {
+			return false, err
+		}
+		if next.Bookmark != nil {
+			pending = append(pending, *next.Bookmark)
+		}
+		child, err := instance.FPDFBookmark_GetFirstChild(&requests.FPDFBookmark_GetFirstChild{Document: doc, Bookmark: &bookmark})
+		if err != nil {
+			return false, err
+		}
+		if child.Bookmark != nil {
+			pending = append(pending, *child.Bookmark)
+		}
+	}
+	return true, nil
+}
+
+// TOC returns the document's outline, or none if the outline never ends.
 func (r *viewerPDFiumRenderer) TOC(req viewerPDFRenderRequest) ([]viewerPDFTOCEntry, error) {
 	var toc []viewerPDFTOCEntry
 	err := r.withDocument(req, func(instance pdfium.Pdfium, doc references.FPDF_DOCUMENT, _ int) error {
+		if ends, err := pdfiumOutlineEnds(instance, doc); err != nil || !ends {
+			return err
+		}
 		bookmarks, err := instance.GetBookmarks(&requests.GetBookmarks{Document: doc})
 		if err != nil {
 			return err
@@ -390,21 +455,75 @@ func (r *viewerPDFiumRenderer) TOC(req viewerPDFRenderRequest) ([]viewerPDFTOCEn
 	return normalizeViewerPDFTOC(toc), nil
 }
 
-func (r *viewerPDFiumRenderer) poolInstance() (pdfium.Pool, error) {
-	r.initOnce.Do(func() {
-		r.pool, r.poolErr = webassembly.Init(webassembly.Config{
-			MaxIdle:      2,
-			MaxTotal:     3,
-			ReuseWorkers: true,
-			Stdout:       io.Discard,
-			Stderr:       io.Discard,
-		})
-	})
-	if r.poolErr != nil {
-		return nil, r.poolErr
-	}
+// acquirePool returns the running pool, starting it if needed. Every successful
+// call must be paired with releasePool.
+func (r *viewerPDFiumRenderer) acquirePool() (pdfium.Pool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if r.pool == nil {
-		return nil, fmt.Errorf("pdf preview backend is unavailable")
+		allocate := r.allocate
+		if allocate == nil {
+			allocate = allocatePDFiumMemory
+		}
+		start := r.start
+		if start == nil {
+			start = webassembly.Init
+		}
+		// Workers are not reused: a new one takes under a millisecond, and an
+		// old one would keep the memory its largest page needed.
+		pool, err := start(webassembly.Config{
+			Context:  experimental.WithMemoryAllocator(context.Background(), allocate),
+			MaxTotal: 3,
+			Stdout:   io.Discard,
+			Stderr:   io.Discard,
+		})
+		if err != nil {
+			// Not remembered: the next request tries again.
+			return nil, err
+		}
+		r.pool = pool
+		// Compiling the engine leaves about 300 MB of garbage.
+		debug.FreeOSMemory()
 	}
+	r.requests++
 	return r.pool, nil
+}
+
+func (r *viewerPDFiumRenderer) releasePool() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.requests--
+	r.lastUsed = time.Now()
+	if r.requests > 0 {
+		return
+	}
+	if r.idleTimer == nil {
+		r.idleTimer = time.AfterFunc(r.idleLimit(), r.closeIdlePool)
+	} else {
+		r.idleTimer.Reset(r.idleLimit())
+	}
+}
+
+func (r *viewerPDFiumRenderer) idleLimit() time.Duration {
+	if r.idleTimeout > 0 {
+		return r.idleTimeout
+	}
+	return viewerPDFiumIdleTimeout
+}
+
+// closeIdlePool closes the pool unless a request came in as the timer fired;
+// that request sets the timer again.
+func (r *viewerPDFiumRenderer) closeIdlePool() {
+	r.mu.Lock()
+	if r.pool == nil || r.requests > 0 || time.Since(r.lastUsed) < r.idleLimit() {
+		r.mu.Unlock()
+		return
+	}
+	pool := r.pool
+	r.pool = nil
+	r.mu.Unlock()
+	_ = pool.Close()
+	// The app is probably idle too, and an idle Go heap keeps freed memory for
+	// minutes. Hand back what may be hundreds of megabytes now.
+	debug.FreeOSMemory()
 }

@@ -177,13 +177,11 @@ func viewerLooksPreviewablePDF(path string, data []byte) bool {
 	if len(data) == 0 {
 		return false
 	}
-	if !viewerPDFPreviewBackend.Available() {
-		return false
-	}
+	isPDF := viewerPathLooksPDF(path)
 	if mediaType := viewerBinaryMediaType(path, data); mediaType != "" {
-		return viewerTrimMediaType(mediaType) == "application/pdf"
+		isPDF = viewerTrimMediaType(mediaType) == "application/pdf"
 	}
-	return viewerPathLooksPDF(path)
+	return isPDF && viewerPDFPreviewBackend.Available()
 }
 
 func viewerPDFPreviewActive(st *fileViewerState) bool {

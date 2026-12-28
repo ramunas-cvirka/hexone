@@ -7,9 +7,20 @@ package ui
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"runtime"
+	"runtime/debug"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/klippa-app/go-pdfium"
+	"github.com/klippa-app/go-pdfium/references"
+	"github.com/klippa-app/go-pdfium/webassembly"
+	"github.com/tetratelabs/wazero/experimental"
 )
 
 // testPDFWithText builds a single-page 200x100pt PDF drawing "Hello" at
@@ -74,6 +85,16 @@ func testPDFWithLinks() []byte {
 }
 
 func testPDFWithBookmarks() []byte {
+	return testPDFWithOutline(
+		"<< /Title (Introduction) /Parent 5 0 R /Next 7 0 R /First 8 0 R /Last 8 0 R /Count 1 /Dest [3 0 R /Fit] >>",
+		"<< /Title (Details) /Parent 5 0 R /Prev 6 0 R /Dest [3 0 R /Fit] >>",
+		"<< /Title (Getting Started) /Parent 6 0 R /Dest [3 0 R /Fit] >>",
+	)
+}
+
+// testPDFWithOutline builds a one-page PDF whose outline is object 5. The given
+// bookmarks become the objects from 6 on, and object 6 is the first of them.
+func testPDFWithOutline(bookmarks ...string) []byte {
 	var b bytes.Buffer
 	b.WriteString("%PDF-1.4\n")
 	offsets := []int{0}
@@ -86,9 +107,9 @@ func testPDFWithBookmarks() []byte {
 	writeObject(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] >>")
 	writeObject(4, "<< >>")
 	writeObject(5, "<< /Type /Outlines /First 6 0 R /Last 7 0 R /Count 3 >>")
-	writeObject(6, "<< /Title (Introduction) /Parent 5 0 R /Next 7 0 R /First 8 0 R /Last 8 0 R /Count 1 /Dest [3 0 R /Fit] >>")
-	writeObject(7, "<< /Title (Details) /Parent 5 0 R /Prev 6 0 R /Dest [3 0 R /Fit] >>")
-	writeObject(8, "<< /Title (Getting Started) /Parent 6 0 R /Dest [3 0 R /Fit] >>")
+	for i, bookmark := range bookmarks {
+		writeObject(6+i, bookmark)
+	}
 
 	xref := b.Len()
 	fmt.Fprintf(&b, "xref\n0 %d\n", len(offsets))
@@ -303,5 +324,290 @@ func TestPDFiumTOCReturnsNavigableBookmarks(t *testing.T) {
 		toc[1].Title != "Getting Started" || toc[1].Page != 0 || toc[1].Level != 1 || toc[1].ParentID != toc[0].ID ||
 		toc[2].Title != "Details" || toc[2].Page != 0 || toc[2].Level != 0 {
 		t.Fatalf("TOC=%+v", toc)
+	}
+}
+
+// The PDF library follows an outline that points back to itself forever.
+func TestPDFiumTOCSurvivesCircularOutline(t *testing.T) {
+	outlines := map[string][]byte{
+		"next points back": testPDFWithOutline(
+			"<< /Title (One) /Parent 5 0 R /Next 7 0 R >>",
+			"<< /Title (Two) /Parent 5 0 R /Next 6 0 R >>"),
+		"child points back": testPDFWithOutline(
+			"<< /Title (One) /Parent 5 0 R /First 7 0 R /Last 7 0 R >>",
+			"<< /Title (Two) /Parent 6 0 R /First 6 0 R /Last 6 0 R >>"),
+		"both, untitled": testPDFWithOutline(
+			"<< /Parent 5 0 R /Next 7 0 R /First 7 0 R /Last 7 0 R >>",
+			"<< /Parent 5 0 R /Next 6 0 R /First 6 0 R /Last 6 0 R >>"),
+	}
+	for name, data := range outlines {
+		t.Run(name, func(t *testing.T) {
+			toc, err := viewerPDFPreviewBackend.TOC(viewerPDFRenderRequest{Data: data})
+			if err != nil || len(toc) != 0 {
+				t.Fatalf("TOC = %d entries, %v; want none", len(toc), err)
+			}
+		})
+	}
+}
+
+func TestPDFiumTOCKeepsLongOutline(t *testing.T) {
+	const count = 3000
+	bookmarks := make([]string, count)
+	for i := range bookmarks {
+		next := ""
+		if i+1 < count {
+			next = fmt.Sprintf("/Next %d 0 R ", 7+i)
+		}
+		bookmarks[i] = fmt.Sprintf("<< /Title (Item %d) /Parent 5 0 R %s/Dest [3 0 R /Fit] >>", i, next)
+	}
+	toc, err := viewerPDFPreviewBackend.TOC(viewerPDFRenderRequest{Data: testPDFWithOutline(bookmarks...)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(toc) != 2048 || toc[2047].Title != "Item 2047" {
+		t.Fatalf("TOC has %d entries, want the first 2048", len(toc))
+	}
+}
+
+func TestPDFiumDetectionDoesNotInitializePool(t *testing.T) {
+	prev := viewerPDFPreviewBackend
+	renderer := &viewerPDFiumRenderer{}
+	viewerPDFPreviewBackend = renderer
+	t.Cleanup(func() { viewerPDFPreviewBackend = prev })
+	if !viewerPathSupportsUnboundedPreview("large.pdf") || !viewerLooksPreviewablePDF("sample", testPDFWithText()) {
+		t.Fatal("built-in PDF support not detected")
+	}
+	if viewerLooksPreviewablePDF("main.go", []byte("package main")) {
+		t.Fatal("text treated as PDF")
+	}
+	if renderer.pool != nil {
+		t.Fatal("detecting a PDF initialized the renderer on the caller")
+	}
+}
+
+// The engine starts again after every idle minute, so one failed start, say for
+// lack of memory, must not cost the user PDFs until the app is restarted.
+func TestPDFiumStartsAfterFailedStart(t *testing.T) {
+	failed := errors.New("out of memory")
+	starts := 0
+	renderer := &viewerPDFiumRenderer{
+		idleTimeout: 50 * time.Millisecond,
+		start: func(config webassembly.Config) (pdfium.Pool, error) {
+			if starts++; starts == 1 {
+				return nil, failed
+			}
+			return webassembly.Init(config)
+		},
+	}
+	req := viewerPDFRenderRequest{Data: testPDFWithText()}
+	if _, err := renderer.DocInfo(req); !errors.Is(err, failed) {
+		t.Fatalf("first request = %v, want %v", err, failed)
+	}
+	if info, err := renderer.DocInfo(req); err != nil || info.PageCount != 1 {
+		t.Fatalf("second request = %+v, %v", info, err)
+	}
+	waitForPDFiumRelease(t, renderer)
+}
+
+func (r *viewerPDFiumRenderer) engineRunning() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.pool != nil
+}
+
+// heapHeldFromOS is the heap the system counts against the process, including
+// free memory not handed back yet.
+func heapHeldFromOS() int64 {
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	return int64(m.HeapSys - m.HeapReleased)
+}
+
+func waitForPDFiumRelease(t *testing.T, r *viewerPDFiumRenderer) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for r.engineRunning() {
+		if time.Now().After(deadline) {
+			t.Fatal("idle PDF engine was not released")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestPDFiumReleasesIdleEngineAndRestarts(t *testing.T) {
+	renderer := &viewerPDFiumRenderer{idleTimeout: 50 * time.Millisecond}
+	req := viewerPDFRenderRequest{Data: testPDFWithText()}
+	debug.FreeOSMemory()
+	before := heapHeldFromOS()
+	for range 2 {
+		info, err := renderer.DocInfo(req)
+		if err != nil || info.PageCount != 1 {
+			t.Fatalf("DocInfo = %+v, %v", info, err)
+		}
+		waitForPDFiumRelease(t, renderer)
+	}
+	// The pool closes just after the renderer lets go of it. An idle app
+	// allocates too little to trigger a collection, so none is forced here.
+	const limit = 16 << 20
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		got := heapHeldFromOS() - before
+		if got <= limit {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("released PDF engine still holds %d MB", got>>20)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	runtime.KeepAlive(req)
+}
+
+func TestPDFiumKeepsEngineDuringRequest(t *testing.T) {
+	renderer := &viewerPDFiumRenderer{idleTimeout: 20 * time.Millisecond}
+	req := viewerPDFRenderRequest{Data: testPDFWithText()}
+	err := renderer.withDocument(req, func(_ pdfium.Pdfium, _ references.FPDF_DOCUMENT, _ int) error {
+		// A second request ending must not start the clock for this one.
+		if _, err := renderer.DocInfo(req); err != nil {
+			return err
+		}
+		time.Sleep(150 * time.Millisecond)
+		if !renderer.engineRunning() {
+			return fmt.Errorf("engine released while a request was using it")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitForPDFiumRelease(t, renderer)
+}
+
+// paddedTestPDF is testPDFWithText with a comment of size bytes and a matching
+// cross-reference table.
+func paddedTestPDF(size int) []byte {
+	pdf := testPDFWithText()
+	xref := bytes.LastIndex(pdf, []byte("xref\n0 "))
+	trailer := bytes.Index(pdf, []byte("startxref"))
+	padding := "%" + strings.Repeat("x", size) + "\n"
+	return slices.Concat(pdf[:xref], []byte(padding), pdf[xref:trailer],
+		fmt.Appendf(nil, "startxref\n%d\n%%%%EOF\n", xref+len(padding)))
+}
+
+// Each worker used to copy the whole file into its own memory on every request,
+// and that memory never shrinks. An open 89 MB PDF took 2 GB.
+func TestPDFiumDoesNotCopyDocument(t *testing.T) {
+	renderer := &viewerPDFiumRenderer{}
+	t.Cleanup(func() {
+		renderer.idleTimeout = time.Nanosecond
+		renderer.closeIdlePool()
+	})
+	allocated := func(data []byte) uint64 {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		req := viewerPDFRenderRequest{Data: data, Width: 400}
+		if info, err := renderer.DocInfo(req); err != nil || info.PageCount != 1 {
+			t.Fatalf("DocInfo = %+v, %v", info, err)
+		}
+		if res, err := renderer.RenderPage(req); err != nil || res.Image == nil {
+			t.Fatalf("RenderPage: %v", err)
+		}
+		if text, err := renderer.PageText(req); err != nil || len(text.Chars) == 0 {
+			t.Fatalf("PageText = %d chars, %v", len(text.Chars), err)
+		}
+		runtime.ReadMemStats(&after)
+		return after.TotalAlloc - before.TotalAlloc
+	}
+	allocated(paddedTestPDF(0)) // start the engine
+	small := allocated(paddedTestPDF(0))
+	large := paddedTestPDF(64 << 20)
+	if got := allocated(large); got > small+16<<20 {
+		t.Fatalf("reading a 64 MB document allocated %d MB, a small one %d MB", got>>20, small>>20)
+	}
+}
+
+// A worker's memory grew by copying it into a larger buffer, which left about
+// 750 MB of garbage behind while an 89 MB PDF opened, and was kept for reuse.
+func TestPDFiumRenderLeavesNoEngineMemory(t *testing.T) {
+	var inUse atomic.Int64
+	renderer := &viewerPDFiumRenderer{allocate: func(reserve, limit uint64) experimental.LinearMemory {
+		inUse.Add(1)
+		return countedPDFiumMemory{allocatePDFiumMemory(reserve, limit), &inUse}
+	}}
+	t.Cleanup(func() {
+		renderer.idleTimeout = time.Nanosecond
+		renderer.closeIdlePool()
+	})
+	data := testPDFWithText()
+	if _, err := renderer.DocInfo(viewerPDFRenderRequest{Data: data}); err != nil { // start the engine
+		t.Fatal(err)
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	res, err := renderer.RenderPage(viewerPDFRenderRequest{Data: data, Width: 4000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime.ReadMemStats(&after)
+	page := uint64(4 * res.Size.X * res.Size.Y)
+	if got := after.TotalAlloc - before.TotalAlloc; got > page+8<<20 {
+		t.Fatalf("rendering a %d MB page allocated %d MB", page>>20, got>>20)
+	}
+	if n := inUse.Load(); n != 0 {
+		t.Fatalf("%d workers still hold memory after their request", n)
+	}
+}
+
+type countedPDFiumMemory struct {
+	experimental.LinearMemory
+	inUse *atomic.Int64
+}
+
+func (m countedPDFiumMemory) Free() {
+	m.LinearMemory.Free()
+	m.inUse.Add(-1)
+}
+
+func TestPDFiumMemoryGrows(t *testing.T) {
+	const page, limit = 64 << 10, 1 << 30
+	for name, memory := range map[string]experimental.LinearMemory{
+		"reserved": allocatePDFiumMemory(page, limit),
+		"heap":     &pdfiumHeapMemory{limit: limit},
+	} {
+		t.Run(name, func(t *testing.T) {
+			defer memory.Free()
+			b := memory.Reallocate(page)
+			b[0], b[page-1] = 1, 2
+			for size := 2 * page; size <= 256*page; size *= 2 {
+				b = memory.Reallocate(uint64(size))
+				if len(b) != size {
+					t.Fatalf("got %d bytes, want %d", len(b), size)
+				}
+				if b[0] != 1 || b[page-1] != 2 || b[size-1] != 0 {
+					t.Fatalf("contents changed when growing to %d bytes", size)
+				}
+			}
+			if memory.Reallocate(limit+page) != nil {
+				t.Fatal("grew past its limit")
+			}
+		})
+	}
+}
+
+// Compiling the engine leaves about 300 MB of garbage. The app may be idle for
+// long after the page is drawn, so it is handed back at once.
+func TestPDFiumStartLeavesNoGarbage(t *testing.T) {
+	renderer := &viewerPDFiumRenderer{}
+	t.Cleanup(func() {
+		renderer.idleTimeout = time.Nanosecond
+		renderer.closeIdlePool()
+	})
+	debug.FreeOSMemory()
+	before := heapHeldFromOS()
+	if _, err := renderer.DocInfo(viewerPDFRenderRequest{Data: testPDFWithText()}); err != nil {
+		t.Fatal(err)
+	}
+	if got := heapHeldFromOS() - before; got > 64<<20 {
+		t.Fatalf("the started engine holds %d MB", got>>20)
 	}
 }

@@ -71,6 +71,7 @@ type imagePreviewView struct {
 	downscaleSource image.Image
 	downscaleZoom   float32
 	downscaled      image.Image
+	drawn           reusedImageOp
 	downscaleCh     chan imagePreviewDownscaleResult
 	downscaleBusy   bool
 }
@@ -125,6 +126,7 @@ func (v *imagePreviewView) reset() {
 	v.downscaleSource = nil
 	v.downscaleZoom = 0
 	v.downscaled = nil
+	v.drawn = reusedImageOp{}
 	v.downscaleCh = nil
 	v.downscaleBusy = false
 }
@@ -964,7 +966,7 @@ func (ui *UI) paintImagePreview(gtx layout.Context, st *fileViewerState) {
 	if !softwareScaled && zoom != 1 {
 		defer op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(zoom, zoom))).Push(gtx.Ops).Pop()
 	}
-	paint.NewImageOp(img).Add(gtx.Ops)
+	v.drawn.of(img).Add(gtx.Ops)
 	paint.PaintOp{}.Add(gtx.Ops)
 }
 
