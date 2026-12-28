@@ -176,10 +176,14 @@ type UI struct {
 	functionBarHeldMods          key.Modifiers
 	requestedWindowClose         bool
 	filePanes                    []*filePaneState
+	dirWaker                     *diskWaker[filePaneDirProbe]
+	viewerWaker                  *diskWaker[viewerFileProbe]
+	dirProbes                    []filePaneDirProbe // reused by every frame
 	fmCfg                        *fm.Config
 	configPath                   string
 	httpCollectionsPath          string
 	httpCredentials              httpCredentialState
+	fonts                        *bundledFonts
 	typeface                     font.Typeface
 	textSize                     unit.Sp
 	invalidate                   func()
@@ -566,6 +570,12 @@ func (ui *UI) syncThemeRuntime(th *material.Theme) {
 	if th == nil {
 		return
 	}
+	if ui.fonts != nil {
+		ui.fonts.sync(th, ui)
+		if ui.settingsModal != nil || ui.customCommandEditor != nil || ui.terminalSnippetEditor != nil {
+			ui.fonts.ensure(th, regular(ui.viewerTypeface()))
+		}
+	}
 	th.Face = ui.mainTypeface()
 	th.TextSize = ui.mainTextSize()
 }
@@ -746,7 +756,7 @@ func (ui *UI) handleEditorContextMenuGlobalPresses(gtx layout.Context) {
 			if !pe.Buttons.Contain(pointer.ButtonPrimary) {
 				continue
 			}
-			if ui.editorMenuOpenID == "viewer-file-edit" && ui.fileViewer != nil && ui.fileViewer.editVirtualReady {
+			if ui.editorMenuOpenID == "viewer-file-edit" && ui.fileViewer != nil {
 				switch action {
 				case "copy":
 					ui.copyFileViewerVirtualEditText(gtx, ui.fileViewer)
@@ -773,10 +783,6 @@ func (ui *UI) handleEditorContextMenuGlobalPresses(gtx layout.Context) {
 			case "paste":
 				if ui.editorMenuCanPaste {
 					ui.pasteEditorText(gtx, ed, true)
-				}
-			case "word-wrap":
-				if ui.editorMenuOpenID == "viewer-file-edit" {
-					ui.toggleViewerWordWrap()
 				}
 			}
 			ui.closeEditorContextMenu()

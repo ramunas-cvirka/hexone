@@ -194,6 +194,7 @@ func (ui *UI) layoutFileViewer(th *material.Theme, gtx layout.Context) layout.Di
 	if st == nil {
 		return layout.Dimensions{}
 	}
+	ui.fonts.ensure(th, regular(ui.viewerTypeface()), bold(ui.viewerTypeface()))
 	theme := ui.fileViewerTheme()
 	if st.commandAreaPress != nil {
 		clear(st.commandAreaPress)
@@ -1946,6 +1947,8 @@ func (ui *UI) layoutFileViewerModeTab(th *material.Theme, gtx layout.Context, st
 		}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			children := []layout.FlexChild{
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					// The bundled block glyphs are identical in both weights.
+					// Use the regular face already loaded for the tab strip.
 					marker := "░"
 					markerColor := fg
 					markerColor.A = 132
@@ -1956,7 +1959,7 @@ func (ui *UI) layoutFileViewerModeTab(th *material.Theme, gtx layout.Context, st
 					}
 					lbl := material.Body2(th, marker)
 					lbl.Font.Typeface = ui.tabStripTypeface()
-					lbl.Font.Weight = font.Bold
+					lbl.Font.Weight = font.Normal
 					lbl.TextSize = ui.tabStripTextSize()
 					lbl.Color = markerColor
 					lbl.MaxLines = 1
@@ -2120,7 +2123,7 @@ func (ui *UI) layoutFileViewerModeTabs(th *material.Theme, gtx layout.Context, s
 						markerColor.A = 180
 						lbl := material.Body2(th, "░")
 						lbl.Font.Typeface = ui.tabStripTypeface()
-						lbl.Font.Weight = font.Bold
+						lbl.Font.Weight = font.Normal
 						lbl.TextSize = ui.tabStripTextSize()
 						lbl.Color = markerColor
 						lbl.MaxLines = 1

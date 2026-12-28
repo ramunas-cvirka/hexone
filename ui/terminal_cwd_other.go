@@ -1,0 +1,8 @@
+// Copyright 2026 Ramunas Cvirka
+// SPDX-License-Identifier: Apache-2.0
+
+//go:build !linux && (!darwin || ios)
+
+package ui
+
+func processWorkingDir(int) (string, bool) { return "", false }

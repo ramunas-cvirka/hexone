@@ -96,7 +96,7 @@ func TestHeadlessViewerEditModes(t *testing.T) {
 		content:          tabContent,
 		editBaselineText: tabContent,
 	}
-	tabState.contentEditor.SetText(tabContent)
+	tabState.editableContent = tabContent
 	tabState.stream.SetContent(tabContent)
 	tabUI.fileViewer = tabState
 	drawTabs := func(gtx layout.Context) {
@@ -152,7 +152,7 @@ func TestHeadlessViewerEditModes(t *testing.T) {
 		editDirty:        true,
 		editBaselineText: "before",
 	}
-	modalState.contentEditor.SetText("after")
+	modalState.editableContent = "after"
 	modalState.modeSwitchPrompt.openFor("hex", false)
 	modalUI.fileViewer = modalState
 	shoot("viewer-mode-switch.png", frame(func(gtx layout.Context) {

@@ -19,7 +19,7 @@ The app is one binary, `cmd/hexone`, on top of one very large package, `ui/`,
 plus a set of small focused packages for everything that is not drawing.
 
 ```
-cmd/hexone      main(), window creation, font loading, native input hooks
+cmd/hexone      main(), window creation, native input hooks
   └── ui/       ~90k lines: every screen, every widget, every interaction
         ├── fm/          config + session model (YAML on disk)
         ├── filesys/     listing, copy, delete, trash, archives, SFTP listing
@@ -71,6 +71,29 @@ Linux on Linux runners. Windows and darwin cross-builds work fine.
 pkg-config; without it that one target does not build. Nothing else depends on
 it.
 
+## Startup and font loading
+
+The window calls `UI.NewTheme()` once. [ui/fonts.go](ui/fonts.go) parses
+the active pane, interface, path and tab faces directly from the embedded
+font data. The terminal and viewer request additional faces on first use.
+The terminal checks character maps before loading a fallback font. The
+settings dialog owns its preview shaper, so browsing the font picker does
+not add every family to the main collection.
+
+Gio fixes each shaper's font collection at construction. When settings or
+required faces change, the window reuses parsed font data and creates a
+new shaper. Keep cached glyphs tied to the shaper that produced them.
+
+A PDF-enabled build can identify PDFs without creating a WASM pool. The
+viewer worker initializes PDFium on the first document request. It closes again
+after a minute without requests, which returns the engine's memory. Its workers
+read the document on demand and give their memory back after every request. Opening
+other files and starting the application leave the pool uninitialized.
+
+Run the font benchmark with `go test ./ui -run '^$' -bench '^BenchmarkStartupFonts$' -benchmem`.
+It measures font parsing and shaper creation. Use a fresh process for
+each whole-window startup measurement.
+
 ## The frame loop
 
 `cmd/hexone/main.go` creates the window and calls `ui.Layout(th, gtx)` once per
@@ -107,6 +130,12 @@ goroutine finishing cannot wake Gio by itself, so a pump with work outstanding
 has to schedule its own invalidation and come back to look. It also stops polling
 a pane no frame has asked about, and caps the goroutines it will leave behind on
 a wedged mount — an abandoned lookup is not a cancelled one.
+
+A still window should draw no frames: every frame costs CPU and keeps the
+graphics driver's memory in use. So a goroutine that finishes calls
+`invalidateFromWorker` instead of leaving its result for a later frame, and
+folders and the open file are watched by a `diskWaker`, which looks at the disk
+on its own timer and asks for a frame only when something changed.
 
 ## Package map
 

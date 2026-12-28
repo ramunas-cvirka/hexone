@@ -1481,10 +1481,6 @@ func (ui *UI) startCustomCommandViewer(raw fm.CustomCommand, now time.Time) bool
 	st.command = cmd.Command
 	st.autoRefresh = false
 	st.commandInfinite = viewerCommandLooksInfinite(st.command)
-	st.contentEditor.SingleLine = false
-	st.contentEditor.ReadOnly = true
-	st.contentEditor.Submit = false
-	st.contentEditor.SetText("")
 	st.stream.SetContent("")
 	st.commandEditor.SingleLine = false
 	st.commandEditor.Submit = false

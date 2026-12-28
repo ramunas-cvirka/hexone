@@ -14,13 +14,8 @@ import (
 	"os"
 
 	"gioui.org/app"
-	"gioui.org/font"
-	"gioui.org/font/opentype"
 	"gioui.org/io/system"
 	"gioui.org/op"
-	"gioui.org/text"
-	"gioui.org/unit"
-	"gioui.org/widget/material"
 )
 
 const defaultExportPNGIconSize = 1024
@@ -61,39 +56,6 @@ func main() {
 	app.Main()
 }
 
-func mustFont(path string) font.Face {
-	b, ok := resources.BundledFont(path)
-	if !ok {
-		var err error
-		b, err = os.ReadFile(path)
-		if err != nil {
-			panic(err)
-		}
-	}
-	face, err := opentype.Parse(b)
-	if err != nil {
-		panic(err)
-	}
-	return face
-}
-
-func appendTypefaceFaces(dst []text.FontFace, typeface string, regularPath, boldPath string) []text.FontFace {
-	regular := mustFont(regularPath)
-	bold := mustFont(boldPath)
-	return append(dst,
-		text.FontFace{Font: font.Font{Typeface: font.Typeface(typeface), Weight: font.Normal}, Face: regular},
-		text.FontFace{Font: font.Font{Typeface: font.Typeface(typeface), Weight: font.Bold}, Face: bold},
-	)
-}
-
-func buildFontCollection() []text.FontFace {
-	collection := make([]text.FontFace, 0, 8)
-	for _, family := range resources.BundledFontFamilies() {
-		collection = appendTypefaceFaces(collection, family.Name, family.RegularPath, family.BoldPath)
-	}
-	return collection
-}
-
 func run(window *app.Window) error {
 	cfgPath := appdata.ConfigPath()
 	sessionPath := appdata.SessionPath()
@@ -108,15 +70,9 @@ func run(window *app.Window) error {
 	session := fm.LoadSession(sessionPath)
 	window.Option(app.Title(appicon.AppTitle))
 	centerOnStartup := windowstate.ApplyWindowOptions(window, session)
-	th := material.NewTheme()
-	collection := buildFontCollection()
-
-	th.Shaper = text.NewShaper(text.WithCollection(collection))
-	th.Face = font.Typeface(cfg.General.Typeface)
-	th.TextSize = unit.Sp(cfg.General.FontSizeSp)
-
 	var ops op.Ops
 	mainUI := ui.NewUI(cfg)
+	th := mainUI.NewTheme()
 	if err := mainUI.InitializeSSHCredentialStore(); err != nil {
 		log.Printf("initialize SSH credential store: %v", err)
 	}
@@ -127,7 +83,7 @@ func run(window *app.Window) error {
 	iconSetter := appicon.NewSetter()
 	nativeInsertMonitorInstalled := false
 	sessionApplied := false
-	viewerWarmupStarted := false
+	idleMemory := newIdleMemoryReleaser()
 
 	for {
 		switch typ := window.Event().(type) {
@@ -168,14 +124,11 @@ func run(window *app.Window) error {
 				window.Perform(system.ActionClose)
 			}
 			windowTracker.ObserveFrame(gtx.Metric)
+			idleMemory.frameDrawn()
 			if !sessionApplied {
 				sessionApplied = true
 				mainUI.ApplySession(session)
 				window.Invalidate()
-			}
-			if !viewerWarmupStarted {
-				viewerWarmupStarted = true
-				ui.StartViewerWarmup()
 			}
 		}
 	}

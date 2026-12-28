@@ -3,7 +3,10 @@
 
 package resources
 
-import _ "embed"
+import (
+	_ "embed"
+	"strings"
+)
 
 const (
 	EmbeddedHelpSource    = "bundled help"
@@ -49,28 +52,35 @@ var embeddedProtocolsYAML []byte
 var embeddedAppIconPNG []byte
 
 //go:embed assets/FiraCodeNerdFontMono-Regular.ttf
-var embeddedFiraCodeNerdFontMonoRegular []byte
+var embeddedFiraCodeNerdFontMonoRegular string
 
 //go:embed assets/FiraCodeNerdFontMono-Bold.ttf
-var embeddedFiraCodeNerdFontMonoBold []byte
+var embeddedFiraCodeNerdFontMonoBold string
 
 //go:embed assets/HackNerdFontMono-Regular.ttf
-var embeddedHackNerdFontMonoRegular []byte
+var embeddedHackNerdFontMonoRegular string
 
 //go:embed assets/HackNerdFontMono-Bold.ttf
-var embeddedHackNerdFontMonoBold []byte
+var embeddedHackNerdFontMonoBold string
 
 //go:embed assets/JetBrainsMonoNerdFontMono-Regular.ttf
-var embeddedJetBrainsMonoNerdFontMonoRegular []byte
+var embeddedJetBrainsMonoNerdFontMonoRegular string
 
 //go:embed assets/JetBrainsMonoNerdFontMono-Bold.ttf
-var embeddedJetBrainsMonoNerdFontMonoBold []byte
+var embeddedJetBrainsMonoNerdFontMonoBold string
 
+// The Iosevka files are trimmed: 11 of their 14 MB were glyph variants that the
+// app cannot select, and each took 30 MB of memory once parsed. Every character
+// is still there. After updating the font, trim it again with HarfBuzz:
+//
+//	hb-subset --unicodes='*' --notdef-outline --name-IDs='*' --name-languages='*' \
+//		--name-legacy --output-file=OUT.ttf IN.ttf
+//
 //go:embed assets/IosevkaNerdFontMono-Regular.ttf
-var embeddedIosevkaNerdFontMonoRegular []byte
+var embeddedIosevkaNerdFontMonoRegular string
 
 //go:embed assets/IosevkaNerdFontMono-Bold.ttf
-var embeddedIosevkaNerdFontMonoBold []byte
+var embeddedIosevkaNerdFontMonoBold string
 
 var bundledFontFamilies = []BundledFontFamily{
 	{
@@ -145,25 +155,44 @@ func IsBundledMonospaceFontFamily(name string) bool {
 	return ok && family.Monospace
 }
 
+// BundledFont returns a private copy for callers that require a byte slice.
 func BundledFont(path string) ([]byte, bool) {
+	data, ok := bundledFontData(path)
+	if !ok {
+		return nil, false
+	}
+	return []byte(data), true
+}
+
+// BundledFontReader reads directly from immutable, embedded data. Each parser
+// gets an independent offset without copying the entire TTF onto the heap.
+func BundledFontReader(path string) (*strings.Reader, bool) {
+	data, ok := bundledFontData(path)
+	if !ok {
+		return nil, false
+	}
+	return strings.NewReader(data), true
+}
+
+func bundledFontData(path string) (string, bool) {
 	switch path {
 	case EmbeddedFiraCodeNerdFontMonoRegularPath:
-		return append([]byte(nil), embeddedFiraCodeNerdFontMonoRegular...), true
+		return embeddedFiraCodeNerdFontMonoRegular, true
 	case EmbeddedFiraCodeNerdFontMonoBoldPath:
-		return append([]byte(nil), embeddedFiraCodeNerdFontMonoBold...), true
+		return embeddedFiraCodeNerdFontMonoBold, true
 	case EmbeddedHackNerdFontMonoRegularPath:
-		return append([]byte(nil), embeddedHackNerdFontMonoRegular...), true
+		return embeddedHackNerdFontMonoRegular, true
 	case EmbeddedHackNerdFontMonoBoldPath:
-		return append([]byte(nil), embeddedHackNerdFontMonoBold...), true
+		return embeddedHackNerdFontMonoBold, true
 	case EmbeddedJetBrainsMonoNerdFontMonoRegularPath:
-		return append([]byte(nil), embeddedJetBrainsMonoNerdFontMonoRegular...), true
+		return embeddedJetBrainsMonoNerdFontMonoRegular, true
 	case EmbeddedJetBrainsMonoNerdFontMonoBoldPath:
-		return append([]byte(nil), embeddedJetBrainsMonoNerdFontMonoBold...), true
+		return embeddedJetBrainsMonoNerdFontMonoBold, true
 	case EmbeddedIosevkaNerdFontMonoRegularPath:
-		return append([]byte(nil), embeddedIosevkaNerdFontMonoRegular...), true
+		return embeddedIosevkaNerdFontMonoRegular, true
 	case EmbeddedIosevkaNerdFontMonoBoldPath:
-		return append([]byte(nil), embeddedIosevkaNerdFontMonoBold...), true
+		return embeddedIosevkaNerdFontMonoBold, true
 	default:
-		return nil, false
+		return "", false
 	}
 }

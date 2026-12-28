@@ -4,6 +4,7 @@
 package ui
 
 import (
+	resources "hexone"
 	"image"
 	"image/color"
 	"slices"
@@ -518,9 +519,7 @@ func (ui *UI) filePaneStatusBarMeasure(th *material.Theme, gtx layout.Context, p
 	if state.valid && state.key == key {
 		return state
 	}
-	state.widths = computeFilePaneStatusColumnWidths(pane, func(text string) int {
-		return ui.measureFilePaneStatusBarTextWidth(th, gtx, text)
-	})
+	state.widths = computeFilePaneStatusColumnWidths(pane, ui.filePaneStatusBarNameMeasure(th, gtx))
 	state.key = key
 	state.valid = true
 	state.freeLabel, state.freePx = "", 0
@@ -755,6 +754,47 @@ func (ui *UI) measureFilePaneStatusBarTextWidth(th *material.Theme, gtx layout.C
 	lbl.MaxLines = 1
 	lbl.Truncator = ""
 	return measureLabelUnconstrained(gtx, lbl).Size.X
+}
+
+func (ui *UI) filePaneStatusBarNameMeasure(th *material.Theme, gtx layout.Context) func(string) int {
+	return measureEqualLengthsOnce(ui.mainTypeface(), func(text string) int {
+		return ui.measureFilePaneStatusBarTextWidth(th, gtx, text)
+	})
+}
+
+// measureEqualLengthsOnce wraps measure for one pass over a listing. In a
+// bundled monospace font, plain ASCII text of equal length has equal width, so
+// each length is laid out once instead of each name.
+func measureEqualLengthsOnce(typeface font.Typeface, measure func(string) int) func(string) int {
+	if !resources.IsBundledMonospaceFontFamily(string(typeface)) {
+		return measure
+	}
+	var byLen map[int]int
+	return func(text string) int {
+		if !isPlainASCIIText(text) {
+			return measure(text)
+		}
+		px, ok := byLen[len(text)]
+		if !ok {
+			px = measure(text)
+			if byLen == nil {
+				byLen = make(map[int]int)
+			}
+			byLen[len(text)] = px
+		}
+		return px
+	}
+}
+
+// isPlainASCIIText reports whether text is printable ASCII that does not end in
+// a space, which text layout may leave out of a line's width.
+func isPlainASCIIText(text string) bool {
+	for i := 0; i < len(text); i++ {
+		if text[i] < ' ' || text[i] > '~' {
+			return false
+		}
+	}
+	return text != "" && text[len(text)-1] != ' '
 }
 
 func layoutFilePaneStatusBarBox(gtx layout.Context, bg, border color.NRGBA, w layout.Widget) layout.Dimensions {

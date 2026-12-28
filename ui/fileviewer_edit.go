@@ -75,6 +75,13 @@ func (ui *UI) fileViewerCanEdit(st *fileViewerState) (bool, string) {
 
 func (ui *UI) startFileViewerEdit(now time.Time) bool {
 	st := ui.fileViewer
+	if st != nil && st.pendingUpdate && st.mode == "file" && !st.editMode {
+		// Applied later, it would overwrite the text being edited.
+		ui.applyPendingFileViewerUpdate(st, now)
+		if st.err != "" {
+			return false
+		}
+	}
 	ok, reason := ui.fileViewerCanEdit(st)
 	if !ok {
 		if st != nil {
@@ -108,12 +115,11 @@ func (ui *UI) startFileViewerEdit(now time.Time) bool {
 				initialLine = st.stream.rowAt(topRow).line
 			}
 		}
-		st.contentEditor.ReadOnly = false
-		if !st.editDirty {
-			st.contentEditor.SetText(st.editBaselineText)
+		current := st.editBaselineText
+		if st.editDirty {
+			current = st.editableContent
 		}
 		syntax := st.stream.syntax
-		current := st.contentEditor.Text()
 		// The read-only viewer renders sanitized text (notably, tabs become
 		// spaces), while the editor must preserve the original bytes. Syntax
 		// spans from the viewer therefore cannot be reused when those texts
@@ -246,10 +252,8 @@ func (ui *UI) stopFileViewerEdit() bool {
 	}
 	if st.mode == "file" {
 		ui.syncFileViewerTextEdit(st)
-		st.contentEditor.ReadOnly = true
 		st.editableContent = st.virtualEditText()
-		st.contentEditor.SetText(st.editableContent)
-		st.editWidgetMirrorText = st.editableContent
+		st.editVirtualReady = false
 		st.content = sanitizeViewerContent(st.editableContent)
 		st.stream.tabCols = 0
 		st.stream.SetContent(st.content)
@@ -313,16 +317,22 @@ func (ui *UI) discardFileViewerChanges(st *fileViewerState) bool {
 	hadChanges := st.editDirty
 	switch st.mode {
 	case "file":
+		if !st.editMode && !st.editDirty {
+			break
+		}
 		if st.virtualEditText() != st.editBaselineText {
 			hadChanges = true
 		}
-		st.contentEditor.SetText(st.editBaselineText)
-		st.initializeVirtualEditText(st.editBaselineText)
 		st.editableContent = st.editBaselineText
 		st.content = sanitizeViewerContent(st.editBaselineText)
 		st.markdown.setSource(st.path, st.editableContent)
-		// The stream now holds the raw baseline text, so any document built for
-		// the previous buffer indexes different bytes. Drop it and let the editor
+		if st.editMode {
+			st.initializeVirtualEditText(st.editBaselineText)
+		} else {
+			st.stream.SetContent(st.content)
+		}
+		// The stream now holds the baseline text, so any document built for the
+		// previous buffer indexes different bytes. Drop it and let the editor
 		// rebuild off the UI thread; leaving edit mode resolves it synchronously
 		// against the viewer's sanitized text instead.
 		st.editSyntax = viewerSyntaxDocument{}
@@ -363,23 +373,7 @@ func (ui *UI) syncFileViewerTextEdit(st *fileViewerState) {
 	if st == nil || st.mode != "file" {
 		return
 	}
-	widgetText := st.contentEditor.Text()
-	if !st.editVirtualReady || widgetText != st.editWidgetMirrorText {
-		st.initializeVirtualEditText(widgetText)
-		st.editRevision++
-		if st.editRevision <= 0 {
-			st.editRevision = 1
-		}
-		st.editNextRevision = max(st.editNextRevision, st.editRevision)
-	}
-	ui.syncFileViewerTextEditContent(st, st.virtualEditText())
-}
-
-func (ui *UI) syncFileViewerTextEditContent(st *fileViewerState, current string) {
-	if st == nil || st.mode != "file" {
-		return
-	}
-	st.editDirty = current != st.editBaselineText
+	st.editDirty = st.virtualEditText() != st.editBaselineText
 	if st.editDirty && !st.saving {
 		st.status = "modified"
 	}
@@ -389,7 +383,7 @@ func (ui *UI) layoutFileViewerTextEditor(th *material.Theme, gtx layout.Context,
 	if st == nil {
 		return layout.Dimensions{}
 	}
-	return ui.layoutEditorWithContextMenu(th, gtx, "viewer-file-edit", &st.contentEditor, true, func(gtx layout.Context) layout.Dimensions {
+	return ui.layoutEditorWithContextMenu(th, gtx, "viewer-file-edit", &st.editMenuEditor, true, func(gtx layout.Context) layout.Dimensions {
 		return ui.layoutFileViewerVirtualTextEditor(th, gtx, st)
 	})
 }

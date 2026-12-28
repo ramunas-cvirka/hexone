@@ -63,7 +63,6 @@ func newTabbedJSONViewer(t *testing.T) (*UI, *fileViewerState) {
 		editableContent:  tabbedJSONFixture,
 		content:          display,
 	}
-	st.contentEditor.SetText(tabbedJSONFixture)
 	st.stream.SetContent(display)
 	st.stream.setSyntax(doc)
 	ui := NewUI(fm.DefaultConfig())
@@ -310,7 +309,6 @@ func TestFileViewerEditingTabIndentedFileWritesTabsBack(t *testing.T) {
 		editableContent:  info.editableText,
 		content:          content,
 	}
-	st.contentEditor.SetText(info.editableText)
 	st.stream.SetContent(content)
 	ui := NewUI(fm.DefaultConfig())
 	ui.fileViewer = st
@@ -381,5 +379,50 @@ func TestFileViewerLeavingEditAfterTypingRebuildsSyntax(t *testing.T) {
 		if len(got) != len(fresh.lines[i].spans) {
 			t.Fatalf("line %d has %d spans, a fresh build has %d", i, len(got), len(fresh.lines[i].spans))
 		}
+	}
+}
+
+// Leaving edit mode for the Markdown preview keeps unsaved changes, and F2 can
+// save them from there. The preview shows tabs as spaces; the file must not.
+func TestFileViewerSavingFromPreviewWritesTabsBack(t *testing.T) {
+	const original = "# Title\n\n\tcode\n"
+	path := filepath.Join(t.TempDir(), "README.md")
+	if err := os.WriteFile(path, []byte(original), 0o644); err != nil {
+		t.Fatalf("write fixture: %v", err)
+	}
+	st := &fileViewerState{
+		mode:             "file",
+		path:             path,
+		editBaselineText: original,
+		editableContent:  original,
+		content:          sanitizeViewerContent(original),
+	}
+	st.stream.SetContent(st.content)
+	st.markdown.setSource(path, original)
+	ui := NewUI(fm.DefaultConfig())
+	ui.fileViewer = st
+	now := time.Now()
+	if !ui.startFileViewerEdit(now) {
+		t.Fatalf("start edit: %s", st.status)
+	}
+	end := len(st.virtualEditText())
+	if !ui.replaceFileViewerVirtualText(st, end, end, "tail\n", now) {
+		t.Fatal("insert failed")
+	}
+	if !ui.stopFileViewerEdit() || !st.editDirty {
+		t.Fatalf("leaving edit mode lost the change: dirty=%v", st.editDirty)
+	}
+	if !ui.startFileViewerSave(now) {
+		t.Fatalf("save: %s %s", st.status, st.err)
+	}
+	if res := <-st.saveCh; res.err != nil {
+		t.Fatalf("save: %v", res.err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := original + "tail\n"; string(got) != want {
+		t.Fatalf("saved %q, want %q", got, want)
 	}
 }

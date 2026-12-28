@@ -96,7 +96,6 @@ func TestHeadlessMarkdownCodeBlocks(t *testing.T) {
 		status:           "ready",
 	}
 	st.stream.SetContent(source)
-	st.contentEditor.SetText(source)
 	st.markdown.setSource(st.path, source)
 	ui.fileViewer = st
 
@@ -205,7 +204,6 @@ func newMarkdownCodeHarness(t *testing.T, source string, width, height int) *mar
 		status:           "ready",
 	}
 	viewer.stream.SetContent(source)
-	viewer.contentEditor.SetText(source)
 	viewer.markdown.setSource(viewer.path, source)
 	ui.fileViewer = viewer
 

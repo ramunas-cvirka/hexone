@@ -79,7 +79,6 @@ This is a **native Gio renderer** powered by *Goldmark*. It wraps long prose wit
 		status:           "ready",
 	}
 	st.stream.SetContent(source)
-	st.contentEditor.SetText(source)
 	st.markdown.setSource(st.path, source)
 	ui.fileViewer = st
 
@@ -222,8 +221,7 @@ This is a **native Gio renderer** powered by *Goldmark*. It wraps long prose wit
 		t.Fatalf("enter raw edit mode: %s", st.status)
 	}
 	render("markdown-edit.png")
-	st.contentEditor.SetText("# Edited preview\n\nThe unsaved raw buffer is reparsed when F3 returns to preview.\n")
-	ui.syncFileViewerTextEdit(st)
+	typeOverViewerText(t, ui, "# Edited preview\n\nThe unsaved raw buffer is reparsed when F3 returns to preview.\n")
 	if !ui.performFunctionBarAction(functionBarActionView, time.Now()) {
 		t.Fatal("return to preview")
 	}

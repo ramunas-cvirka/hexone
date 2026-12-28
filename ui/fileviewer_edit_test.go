@@ -32,6 +32,16 @@ import (
 	"gioui.org/widget/material"
 )
 
+// typeOverViewerText replaces the whole edit buffer the way typing over a
+// selection does.
+func typeOverViewerText(t *testing.T, ui *UI, text string) {
+	t.Helper()
+	st := ui.fileViewer
+	if !ui.replaceFileViewerVirtualText(st, 0, len(st.virtualEditText()), text, time.Now()) {
+		t.Fatalf("typing %q changed nothing", text)
+	}
+}
+
 func TestEncodeViewerTextPreservesUTF16BOMAndCRLF(t *testing.T) {
 	got, err := encodeViewerText("alpha\r\nŽ", fm.ViewerFileEncodingUTF16LE, true, viewerLineEndingCRLF)
 	if err != nil {
@@ -68,15 +78,14 @@ func TestFileViewerTextEditTracksDirtyStateAndTitle(t *testing.T) {
 		name:             "notes.txt",
 		editBaselineText: "alpha",
 	}
-	st.contentEditor.SetText("alpha")
+	st.editableContent = "alpha"
 	ui := NewUI(fm.DefaultConfig())
 	ui.fileViewer = st
 
 	if !ui.startFileViewerEdit(time.Now()) {
 		t.Fatalf("startFileViewerEdit failed: %s", st.status)
 	}
-	st.contentEditor.SetText("beta")
-	ui.syncFileViewerTextEdit(st)
+	typeOverViewerText(t, ui, "beta")
 
 	if !st.editDirty {
 		t.Fatal("changed editor text should mark the viewer dirty")
@@ -99,7 +108,7 @@ func TestFileViewerTextEditOpensEditorContextMenuWithPaste(t *testing.T) {
 		editBaselineText: "alpha",
 		content:          "alpha",
 	}
-	st.contentEditor.SetText("alpha")
+	st.editableContent = "alpha"
 	ui := NewUI(fm.DefaultConfig())
 	ui.fileViewer = st
 	th := material.NewTheme()
@@ -132,8 +141,8 @@ func TestFileViewerTextEditOpensEditorContextMenuWithPaste(t *testing.T) {
 	})
 	frame()
 
-	if ui.editorMenuOpenID != "viewer-file-edit" || ui.editorMenuTarget != &st.contentEditor {
-		t.Fatalf("text edit context menu target=(%q,%p) want viewer editor %p", ui.editorMenuOpenID, ui.editorMenuTarget, &st.contentEditor)
+	if ui.editorMenuOpenID != "viewer-file-edit" || ui.editorMenuTarget != &st.editMenuEditor {
+		t.Fatalf("text edit context menu target=(%q,%p) want viewer editor %p", ui.editorMenuOpenID, ui.editorMenuTarget, &st.editMenuEditor)
 	}
 	if !ui.editorMenuCanPaste {
 		t.Fatal("text edit context menu should enable Paste")
@@ -158,7 +167,7 @@ func TestFileViewerEditToggleEntersEditAndDiscardsWhenLeaving(t *testing.T) {
 		editBaselineText: "alpha",
 		content:          "alpha",
 	}
-	st.contentEditor.SetText("alpha")
+	st.editableContent = "alpha"
 	st.stream.SetContent("alpha")
 	ui := NewUI(fm.DefaultConfig())
 	ui.fileViewer = st
@@ -166,8 +175,7 @@ func TestFileViewerEditToggleEntersEditAndDiscardsWhenLeaving(t *testing.T) {
 	if !ui.toggleFileViewerEdit(time.Now()) || !st.editMode {
 		t.Fatalf("read-only toggle did not enter edit mode: edit=%v status=%q", st.editMode, st.status)
 	}
-	st.contentEditor.SetText("beta")
-	ui.syncFileViewerTextEdit(st)
+	typeOverViewerText(t, ui, "beta")
 	if !st.editDirty {
 		t.Fatal("edited text should be dirty before toggling back to read-only")
 	}
@@ -177,7 +185,7 @@ func TestFileViewerEditToggleEntersEditAndDiscardsWhenLeaving(t *testing.T) {
 	if st.editMode || st.editDirty {
 		t.Fatalf("read-only state edit=%v dirty=%v", st.editMode, st.editDirty)
 	}
-	if got := st.contentEditor.Text(); got != "alpha" {
+	if got := st.virtualEditText(); got != "alpha" {
 		t.Fatalf("discarded editor text=%q want baseline", got)
 	}
 	if got := st.content; got != "alpha" {
@@ -200,7 +208,7 @@ func TestFileViewerTextSaveWritesAndClearsDirtyState(t *testing.T) {
 		editDirty:          true,
 		saveCh:             make(chan fileViewerSaveResult, 1),
 	}
-	st.contentEditor.SetText("beta\n")
+	st.editableContent = "beta\n"
 	ui := NewUI(fm.DefaultConfig())
 	ui.fileViewer = st
 
@@ -260,7 +268,7 @@ func TestFileViewerTextSaveRefreshesPaneFileSize(t *testing.T) {
 		editDirty:        true,
 		saveCh:           make(chan fileViewerSaveResult, 1),
 	}
-	st.contentEditor.SetText("updated")
+	st.editableContent = "updated"
 	ui := NewUI(fm.DefaultConfig())
 	ui.filePanes = []*filePaneState{pane}
 	ui.filePaneTabs = nil
@@ -312,7 +320,7 @@ func TestViewerF2RoutesToSave(t *testing.T) {
 		editDirty:        true,
 		saveCh:           make(chan fileViewerSaveResult, 1),
 	}
-	st.contentEditor.SetText("beta\n")
+	st.editableContent = "beta\n"
 	ui := NewUI(fm.DefaultConfig())
 	ui.Tabs.Value = "tab0"
 	ui.fileViewer = st
@@ -437,7 +445,7 @@ func TestFileViewerDirtyModeSwitchDefaultsToSave(t *testing.T) {
 		editDirty:        true,
 		editBaselineText: "alpha",
 	}
-	st.contentEditor.SetText("beta")
+	st.editableContent = "beta"
 	ui := NewUI(fm.DefaultConfig())
 	ui.fileViewer = st
 
@@ -464,7 +472,7 @@ func TestFileViewerFindWhileEditingUsesLastViewBuffer(t *testing.T) {
 		editBaselineText: "committed needle",
 		status:           "modified",
 	}
-	st.contentEditor.SetText("unsaved replacement")
+	st.editableContent = "unsaved replacement"
 	st.stream.SetContent(st.content)
 	st.find.editor.SetText("needle")
 	ui := NewUI(fm.DefaultConfig())
@@ -495,7 +503,7 @@ func TestFileViewerDirtyModeSwitchDiscard(t *testing.T) {
 		editBaselineText: "alpha",
 		content:          "alpha",
 	}
-	st.contentEditor.SetText("beta")
+	st.editableContent = "beta"
 	st.stream.SetContent("alpha")
 	ui := NewUI(fm.DefaultConfig())
 	ui.fileViewer = st
@@ -510,7 +518,7 @@ func TestFileViewerDirtyModeSwitchDiscard(t *testing.T) {
 	if st.mode != "hex" || st.editMode || st.editDirty {
 		t.Fatalf("after Discard: mode=%q edit=%v dirty=%v", st.mode, st.editMode, st.editDirty)
 	}
-	if got := st.contentEditor.Text(); got != "alpha" {
+	if got := st.virtualEditText(); got != "alpha" {
 		t.Fatalf("discarded editor=%q want baseline", got)
 	}
 }
@@ -531,7 +539,7 @@ func TestFileViewerDirtyModeSwitchSaveThenSwitches(t *testing.T) {
 		detectedEncoding: fm.ViewerFileEncodingUTF8,
 		saveCh:           make(chan fileViewerSaveResult, 1),
 	}
-	st.contentEditor.SetText("beta")
+	st.editableContent = "beta"
 	st.stream.SetContent("alpha")
 	ui := NewUI(fm.DefaultConfig())
 	ui.fileViewer = st
@@ -904,7 +912,7 @@ func TestFileViewerVirtualTextEditConsumesFocusedEvents(t *testing.T) {
 		content:          content,
 		editBaselineText: content,
 	}
-	st.contentEditor.SetText(content)
+	st.editableContent = content
 	st.stream.SetContent(content)
 	ui := NewUI(fm.DefaultConfig())
 	ui.fileViewer = st
@@ -949,7 +957,7 @@ func TestFileViewerVirtualTextEditMouseScrollAndSelection(t *testing.T) {
 		content:          content,
 		editBaselineText: content,
 	}
-	st.contentEditor.SetText(content)
+	st.editableContent = content
 	st.stream.SetContent(content)
 	ui := NewUI(fm.DefaultConfig())
 	ui.fileViewer = st
@@ -1315,7 +1323,7 @@ func TestFileViewerTextEditRebuildsSyntaxWhenViewerSanitizedTabs(t *testing.T) {
 		editBaselineText: raw,
 		content:          display,
 	}
-	st.contentEditor.SetText(raw)
+	st.editableContent = raw
 	st.stream.SetContent(display)
 	st.stream.setSyntax(doc)
 	ui := NewUI(fm.DefaultConfig())
@@ -1396,7 +1404,7 @@ func TestFileViewerVirtualTextEditReplaceUndoRedo(t *testing.T) {
 		editBaselineText: content,
 		content:          content,
 	}
-	st.contentEditor.SetText(content)
+	st.editableContent = content
 	st.stream.SetContent(content)
 	ui := NewUI(fm.DefaultConfig())
 	ui.fileViewer = st
@@ -1444,7 +1452,7 @@ func TestViewerEditorIndentationDetectsAndHonorsConfig(t *testing.T) {
 func TestFileViewerVirtualTabUsesDetectedIndentation(t *testing.T) {
 	content := "root:\n  child:\n    value: yes"
 	st := &fileViewerState{mode: "file", path: "config.yaml", editBaselineText: content, content: content}
-	st.contentEditor.SetText(content)
+	st.editableContent = content
 	st.stream.SetContent(content)
 	ui := NewUI(fm.DefaultConfig())
 	ui.fileViewer = st
@@ -1505,7 +1513,7 @@ func TestFileViewerVirtualEditPreservesSyntaxWhileReparseIsPending(t *testing.T)
 		t.Fatal("YAML source should produce syntax spans")
 	}
 	st := &fileViewerState{mode: "file", path: "config.yaml", editBaselineText: content, content: content}
-	st.contentEditor.SetText(content)
+	st.editableContent = content
 	st.stream.SetContent(content)
 	st.stream.setSyntax(doc)
 	ui := NewUI(fm.DefaultConfig())
@@ -1528,7 +1536,6 @@ func TestFileViewerVirtualEditPreservesSyntaxWhileReparseIsPending(t *testing.T)
 func TestFileViewerVirtualTextEditRuneByteMapping(t *testing.T) {
 	content := "aŽ🙂\nβeta"
 	st := &fileViewerState{}
-	st.contentEditor.SetText(content)
 	st.initializeVirtualEditText(content)
 	for runeOffset := 0; runeOffset <= utf8.RuneCountInString(content); runeOffset++ {
 		byteOffset := st.virtualEditByteAtRune(runeOffset)
@@ -1638,19 +1645,18 @@ func TestViewerFunctionActionsUseF4ForEditAndF3ForDiscard(t *testing.T) {
 	ui := NewUI(fm.DefaultConfig())
 	ui.Tabs = widget.Enum{Value: "tab0"}
 	st := &fileViewerState{mode: "file", editBaselineText: "alpha"}
-	st.contentEditor.SetText("alpha")
+	st.editableContent = "alpha"
 	ui.fileViewer = st
 
 	if !ui.performFunctionBarAction(functionBarActionOpen, time.Now()) || !st.editMode {
 		t.Fatal("F4/Open action should enter viewer edit mode")
 	}
-	st.contentEditor.SetText("changed")
-	ui.syncFileViewerTextEdit(st)
+	typeOverViewerText(t, ui, "changed")
 	if !ui.performFunctionBarAction(functionBarActionView, time.Now()) || st.editMode {
 		t.Fatal("F3/View action should discard and leave viewer edit mode")
 	}
-	if st.editDirty || st.contentEditor.Text() != "alpha" || st.content != "alpha" {
-		t.Fatalf("F3 discard dirty=%v editor=%q content=%q", st.editDirty, st.contentEditor.Text(), st.content)
+	if st.editDirty || st.virtualEditText() != "alpha" || st.content != "alpha" {
+		t.Fatalf("F3 discard dirty=%v editor=%q content=%q", st.editDirty, st.virtualEditText(), st.content)
 	}
 }
 
@@ -1706,14 +1712,14 @@ func TestViewerEscapeDiscardsAndClosesFileAndHexEdits(t *testing.T) {
 			name: "file",
 			setup: func(ui *UI) *fileViewerState {
 				st := &fileViewerState{mode: "file", editMode: true, editBaselineText: "alpha"}
-				st.contentEditor.SetText("changed")
+				st.editableContent = "changed"
 				st.editDirty = true
 				ui.fileViewer = st
 				return st
 			},
 			check: func(t *testing.T, st *fileViewerState) {
-				if st.editDirty || st.contentEditor.Text() != "alpha" || st.content != "alpha" {
-					t.Fatalf("Escape file discard dirty=%v editor=%q content=%q", st.editDirty, st.contentEditor.Text(), st.content)
+				if st.editDirty || st.virtualEditText() != "alpha" || st.content != "alpha" {
+					t.Fatalf("Escape file discard dirty=%v editor=%q content=%q", st.editDirty, st.virtualEditText(), st.content)
 				}
 			},
 		},
@@ -1756,5 +1762,90 @@ func TestViewerEscapeDiscardsAndClosesFileAndHexEdits(t *testing.T) {
 			}
 			tc.check(t, st)
 		})
+	}
+}
+
+// A change on disk is held back while the user scrolls. Applied during editing,
+// it would replace the buffer with the display copy, where tabs are spaces, and
+// drop what was typed.
+func TestFileViewerEditStartsOnHeldBackUpdate(t *testing.T) {
+	const old, next = "if x {\n\told()\n}\n", "if x {\n\tnew()\n}\n"
+	ui := NewUI(fm.DefaultConfig())
+	now := time.Now()
+	st := &fileViewerState{
+		mode:                   "file",
+		path:                   filepath.Join(t.TempDir(), "a.txt"),
+		content:                sanitizeViewerContent(old),
+		editableContent:        old,
+		editBaselineText:       old,
+		resultCh:               make(chan fileViewerResult, 1),
+		pendingUpdate:          true,
+		pendingContent:         sanitizeViewerContent(next),
+		pendingEditableContent: next,
+	}
+	st.stream.SetContent(st.content)
+	st.markUserBrowsing(now)
+	ui.fileViewer = st
+
+	if !ui.startFileViewerEdit(now) {
+		t.Fatalf("start edit: %s", st.status)
+	}
+	if got := st.virtualEditText(); got != next || st.editDirty {
+		t.Fatalf("editor opened on %q, dirty=%v; want %q", got, st.editDirty, next)
+	}
+	if !ui.replaceFileViewerVirtualText(st, 0, 0, "// typed\n", now) {
+		t.Fatal("insert failed")
+	}
+	var ops op.Ops
+	ui.pumpFileViewerState(layout.Context{Ops: &ops, Now: now.Add(time.Hour)})
+	if got, want := st.virtualEditText(), "// typed\n"+next; got != want || !st.editDirty {
+		t.Fatalf("after the browsing time: editor=%q dirty=%v, want %q", got, st.editDirty, want)
+	}
+}
+
+// The held-back update can turn the file into one that cannot be edited.
+func TestFileViewerEditRefusesHeldBackBinary(t *testing.T) {
+	ui := NewUI(fm.DefaultConfig())
+	now := time.Now()
+	st := &fileViewerState{
+		mode:                 "file",
+		path:                 filepath.Join(t.TempDir(), "a.txt"),
+		content:              "text",
+		editableContent:      "text",
+		editBaselineText:     "text",
+		pendingUpdate:        true,
+		pendingContent:       "00 01",
+		pendingBinaryPreview: true,
+		pendingBinaryData:    []byte{0, 1},
+	}
+	st.stream.SetContent(st.content)
+	st.markUserBrowsing(now)
+	ui.fileViewer = st
+	if ui.startFileViewerEdit(now) || st.editMode {
+		t.Fatal("editing started on a file that is now binary")
+	}
+}
+
+// A held-back read that failed has no text; editing it would save an empty file.
+func TestFileViewerEditRefusesHeldBackError(t *testing.T) {
+	ui := NewUI(fm.DefaultConfig())
+	now := time.Now()
+	st := &fileViewerState{
+		mode:             "file",
+		path:             filepath.Join(t.TempDir(), "a.txt"),
+		content:          "text",
+		editableContent:  "text",
+		editBaselineText: "text",
+		pendingUpdate:    true,
+		pendingErr:       "permission denied",
+	}
+	st.stream.SetContent(st.content)
+	st.markUserBrowsing(now)
+	ui.fileViewer = st
+	if ui.startFileViewerEdit(now) || st.editMode {
+		t.Fatal("editing started on a file that could not be read")
+	}
+	if st.err != "permission denied" {
+		t.Fatalf("err = %q, want the reason", st.err)
 	}
 }

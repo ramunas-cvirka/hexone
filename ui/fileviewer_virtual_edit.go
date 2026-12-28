@@ -42,7 +42,7 @@ func (st *fileViewerState) virtualEditText() string {
 		return ""
 	}
 	if !st.editVirtualReady {
-		return st.contentEditor.Text()
+		return st.editableContent
 	}
 	return strings.Join(st.stream.lines, "\n")
 }
@@ -57,7 +57,6 @@ func (st *fileViewerState) initializeVirtualEditText(content string) {
 	st.stream.tabCols = viewerTabColumns
 	st.stream.SetContent(content)
 	st.editVirtualReady = true
-	st.editWidgetMirrorText = content
 	st.editLineRunes = viewerEditLineRuneOffsetsFromLines(st.stream.lines)
 	st.editDesiredColSet = false
 	if !st.stream.selActive {
@@ -1058,7 +1057,7 @@ func (ui *UI) layoutFileViewerVirtualTextEditor(th *material.Theme, gtx layout.C
 		return layout.Dimensions{}
 	}
 	if !st.editVirtualReady {
-		st.initializeVirtualEditText(st.contentEditor.Text())
+		st.initializeVirtualEditText(st.editableContent)
 	}
 	ui.handleFileViewerVirtualEditEvents(gtx, st)
 	ui.pumpFileViewerEditSyntax(st)

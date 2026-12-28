@@ -2059,10 +2059,11 @@ func TestTerminalParserPreservesPromptGlyphs(t *testing.T) {
 	st.parserMu.Unlock()
 	st.snapshot()
 
-	st.State.Mu.RLock()
-	defer st.State.Mu.RUnlock()
+	st.parserMu.Lock()
+	defer st.parserMu.Unlock()
 	gotRunes := make([]rune, 0, len([]rune(prompt)))
-	for _, cell := range st.State.Grid[0] {
+	for _, raw := range st.virtualRow(0, st.term.Cols(), 0, false) {
+		cell := terminalCellFromHeadless(raw)
 		if cell.Rune == 0 {
 			continue
 		}

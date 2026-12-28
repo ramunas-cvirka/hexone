@@ -1410,3 +1410,23 @@ func TestFileViewerEmptyPanelMessageKeepsLoadingForInitialEmptyLoad(t *testing.T
 		t.Fatalf("fileViewerEmptyPanelMessage=%q want %q", got, "Loading...")
 	}
 }
+
+type countingPDFBackend struct {
+	viewerNoopPDFRenderer
+	checks int
+}
+
+func (b *countingPDFBackend) Available() bool { b.checks++; return true }
+
+func TestViewerSkipsPDFBackendForNonPDFContent(t *testing.T) {
+	old := viewerPDFPreviewBackend
+	backend := new(countingPDFBackend)
+	viewerPDFPreviewBackend = backend
+	t.Cleanup(func() { viewerPDFPreviewBackend = old })
+	if viewerLooksPreviewablePDF("sample.pdf", []byte("plain text")) || viewerLooksPreviewablePDF("photo.png", []byte("\x89PNG\r\n\x1a\n")) || backend.checks != 0 {
+		t.Fatal("non-PDF content probed PDFium")
+	}
+	if !viewerLooksPreviewablePDF("no-extension", []byte("%PDF-1.4\n")) || backend.checks != 1 {
+		t.Fatal("PDF signature did not trigger a backend check")
+	}
+}

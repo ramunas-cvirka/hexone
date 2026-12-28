@@ -459,10 +459,7 @@ type filePaneState struct {
 
 type filePaneDirWatchState struct {
 	nextCheck time.Time
-	dir       string
-	modTime   time.Time
-	size      int64
-	errText   string
+	stamp     filePaneDirStamp
 	ready     bool
 }
 
@@ -1983,48 +1980,15 @@ func (p *filePaneState) dirWatchChanged() bool {
 	if p == nil {
 		return false
 	}
-	target := filepath.Clean(p.dir)
-	info, err := os.Stat(target)
-	errText := ""
-	modTime := time.Time{}
-	size := int64(0)
-	if err != nil {
-		errText = err.Error()
-	} else {
-		modTime = info.ModTime()
-		size = info.Size()
-	}
-	changed := p.dirWatch.ready &&
-		(p.dirWatch.dir != target ||
-			!p.dirWatch.modTime.Equal(modTime) ||
-			p.dirWatch.size != size ||
-			p.dirWatch.errText != errText ||
-			p.selectedLocalEntryMetadataChanged())
-	p.dirWatch.dir = target
-	p.dirWatch.modTime = modTime
-	p.dirWatch.size = size
-	p.dirWatch.errText = errText
+	stamp := readFilePaneDirStamp(filepath.Clean(p.dir))
+	changed := p.dirWatch.ready && (!p.dirWatch.stamp.equal(stamp) || p.selectedLocalEntryMetadataChanged())
+	p.dirWatch.stamp = stamp
 	p.dirWatch.ready = true
 	return changed
 }
 
 func (p *filePaneState) selectedLocalEntryMetadataChanged() bool {
-	if p == nil || p.remoteConnected() || p.archiveBrowsing() {
-		return false
-	}
-	entry := p.selectedEntry()
-	if entry == nil || entry.Path == "" {
-		return false
-	}
-	switch entry.Kind {
-	case filesys.EntryDir, filesys.EntryParent:
-		return false
-	}
-	info, err := os.Lstat(entry.Path)
-	if err != nil {
-		return true
-	}
-	return entry.SizeBytes != info.Size() || !entry.ModTime.Equal(info.ModTime())
+	return p.selectedLocalFileStamp().changed()
 }
 
 func (p *filePaneState) pathBaseName(raw string) string {
@@ -3523,6 +3487,7 @@ func (ui *UI) pumpFilePaneLocalRefresh(gtx layout.Context) {
 		return
 	}
 	nextCheck := time.Time{}
+	probes := ui.dirProbes[:0]
 	for _, pane := range ui.allFilePaneTabPanes() {
 		if pane == nil {
 			continue
@@ -3544,9 +3509,19 @@ func (ui *UI) pumpFilePaneLocalRefresh(gtx layout.Context) {
 		if nextCheck.IsZero() || pane.dirWatch.nextCheck.Before(nextCheck) {
 			nextCheck = pane.dirWatch.nextCheck
 		}
+		probes = append(probes, filePaneDirProbe{dir: pane.dirWatch.stamp, file: pane.selectedLocalFileStamp()})
 	}
-	if !nextCheck.IsZero() {
+	ui.dirProbes = probes
+	switch {
+	case nextCheck.IsZero():
+		ui.dirWaker.stop()
+	case ui.invalidate == nil:
 		gtx.Execute(op.InvalidateCmd{At: nextCheck})
+	default:
+		if ui.dirWaker == nil {
+			ui.dirWaker = &diskWaker[filePaneDirProbe]{}
+		}
+		ui.dirWaker.watch(probes, nextCheck, filePaneDirWatchPoll, ui.invalidate)
 	}
 }
 

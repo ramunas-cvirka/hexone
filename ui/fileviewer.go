@@ -111,7 +111,7 @@ type fileViewerState struct {
 	tocExpanded          map[int]string
 	historyClick         widget.Clickable
 	commandClick         widget.Clickable
-	contentEditor        widget.Editor
+	editMenuEditor       widget.Editor // the file editor's identity in the shared context menu; never holds text
 	commandEditor        widget.Editor
 	editMode             bool
 	editFocus            bool
@@ -123,8 +123,7 @@ type fileViewerState struct {
 	editSyntaxRunning    bool
 	editSyntaxCh         chan fileViewerEditSyntaxResult
 	editLineRunes        []int
-	editVirtualReady     bool
-	editWidgetMirrorText string
+	editVirtualReady     bool // stream holds the raw text being edited, not display text
 	editKeyTag           fileViewerEventTag
 	editClipboardTag     fileViewerEventTag
 	editDesiredCol       int
@@ -901,10 +900,6 @@ func (ui *UI) openFileViewer(idx int, entry *filesys.Entry, remote *paneSSHSessi
 			st.name = filepath.Base(entry.Path)
 		}
 	}
-	st.contentEditor.SingleLine = false
-	st.contentEditor.ReadOnly = true
-	st.contentEditor.Submit = false
-	st.contentEditor.SetText("")
 	st.stream.SetContent("")
 	st.markdown.initialize(st.path)
 	st.commandEditor.SingleLine = true
@@ -1029,6 +1024,7 @@ func (ui *UI) closeFileViewer() {
 	}
 	ui.clearFileViewHotkeyHold()
 	ui.clearFileViewerScrollHold()
+	ui.viewerWaker.stop()
 	ui.fileViewer = nil
 	ui.functionBarViewerShown = false
 }
@@ -1365,6 +1361,7 @@ func (ui *UI) startFileViewerLoadWithOptions(now time.Time, force bool) {
 					syntax:      syntax,
 					syntaxReady: true,
 				})
+				ui.invalidateFromWorker()
 			}(seq, path, content)
 		}
 	}()
@@ -1397,6 +1394,70 @@ func sendViewerResult(ch chan fileViewerResult, res fileViewerResult) {
 	}
 }
 
+// applyPendingFileViewerUpdate shows the content that was held back while the user
+// was scrolling.
+func (ui *UI) applyPendingFileViewerUpdate(st *fileViewerState, now time.Time) {
+	st.pendingUpdate = false
+	st.err = st.pendingErr
+	st.status = st.pendingStatus
+	st.detectedEncoding = st.pendingEncoding
+	st.detectedEncodingBOM = st.pendingEncodingBOM
+	st.detectedImagePreview = st.pendingImagePreview
+	st.imagePreview = st.pendingImage
+	st.imagePreviewData = st.pendingImageData
+	st.imagePreviewFormat = st.pendingImageFormat
+	st.imagePreviewSize = st.pendingImageSize
+	st.imagePreviewPage = st.pendingImagePage
+	st.imagePreviewSeedPage = st.pendingImagePage
+	st.imagePreviewPageCount = st.pendingImagePageCount
+	st.detectedBinaryPreview = st.pendingBinaryPreview
+	st.detectedLineEnding = st.pendingLineEnding
+	st.binaryPreviewData = st.pendingBinaryData
+	st.pdfDoc.reset()
+	if st.detectedImagePreview {
+		st.imageView.reset()
+		st.closeEncodingMenu()
+		st.binaryPreviewCols = 0
+	} else if st.detectedBinaryPreview {
+		st.binaryPreviewCols = viewerBinaryPreviewBytes
+	} else {
+		st.binaryPreviewCols = 0
+	}
+	st.pendingEncoding = ""
+	st.pendingEncodingBOM = false
+	st.pendingImagePreview = false
+	st.pendingImage = nil
+	st.pendingImageData = nil
+	st.pendingImageFormat = ""
+	st.pendingImageSize = image.Point{}
+	st.pendingImagePage = 0
+	st.pendingImagePageCount = 0
+	st.pendingBinaryPreview = false
+	st.pendingLineEnding = ""
+	st.pendingBinaryData = nil
+	if st.mode == "file" && !st.editDirty {
+		st.editableContent = st.pendingEditableContent
+		st.editBaselineText = st.pendingEditableContent
+	}
+	st.pendingEditableContent = ""
+	if st.status == "" {
+		st.status = "ready"
+	}
+	applyFileViewerContentResult(st, st.pendingContent)
+	if st.pendingSyntaxReady {
+		st.stream.setSyntax(st.pendingSyntax)
+	}
+	st.pendingSyntax = viewerSyntaxDocument{}
+	st.pendingSyntaxReady = false
+	st.restorePendingStreamSelection()
+	if !viewerSupportsFind(st) && st.find.open {
+		ui.closeFileViewerFind()
+	}
+	ui.refreshFileViewerFind(now, true)
+	st.markUpdated(now)
+	ui.refreshFileViewerWatchBaseline(st)
+}
+
 func (ui *UI) pumpFileViewerState(gtx layout.Context) {
 	st := ui.fileViewer
 	if st == nil {
@@ -1410,66 +1471,7 @@ func (ui *UI) pumpFileViewerState(gtx layout.Context) {
 		return
 	}
 	if st.pendingUpdate && !st.userIsBrowsing(gtx.Now) {
-		st.pendingUpdate = false
-		st.err = st.pendingErr
-		st.status = st.pendingStatus
-		st.detectedEncoding = st.pendingEncoding
-		st.detectedEncodingBOM = st.pendingEncodingBOM
-		st.detectedImagePreview = st.pendingImagePreview
-		st.imagePreview = st.pendingImage
-		st.imagePreviewData = st.pendingImageData
-		st.imagePreviewFormat = st.pendingImageFormat
-		st.imagePreviewSize = st.pendingImageSize
-		st.imagePreviewPage = st.pendingImagePage
-		st.imagePreviewSeedPage = st.pendingImagePage
-		st.imagePreviewPageCount = st.pendingImagePageCount
-		st.detectedBinaryPreview = st.pendingBinaryPreview
-		st.detectedLineEnding = st.pendingLineEnding
-		st.binaryPreviewData = st.pendingBinaryData
-		st.pdfDoc.reset()
-		if st.detectedImagePreview {
-			st.imageView.reset()
-			st.closeEncodingMenu()
-			st.binaryPreviewCols = 0
-		} else if st.detectedBinaryPreview {
-			st.binaryPreviewCols = viewerBinaryPreviewBytes
-		} else {
-			st.binaryPreviewCols = 0
-		}
-		st.pendingEncoding = ""
-		st.pendingEncodingBOM = false
-		st.pendingImagePreview = false
-		st.pendingImage = nil
-		st.pendingImageData = nil
-		st.pendingImageFormat = ""
-		st.pendingImageSize = image.Point{}
-		st.pendingImagePage = 0
-		st.pendingImagePageCount = 0
-		st.pendingBinaryPreview = false
-		st.pendingLineEnding = ""
-		st.pendingBinaryData = nil
-		if st.mode == "file" && !st.editDirty {
-			st.editableContent = st.pendingEditableContent
-			st.editBaselineText = st.pendingEditableContent
-			st.contentEditor.SetText(st.pendingEditableContent)
-		}
-		st.pendingEditableContent = ""
-		if st.status == "" {
-			st.status = "ready"
-		}
-		applyFileViewerContentResult(st, st.pendingContent)
-		if st.pendingSyntaxReady {
-			st.stream.setSyntax(st.pendingSyntax)
-		}
-		st.pendingSyntax = viewerSyntaxDocument{}
-		st.pendingSyntaxReady = false
-		st.restorePendingStreamSelection()
-		if !viewerSupportsFind(st) && st.find.open {
-			ui.closeFileViewerFind()
-		}
-		ui.refreshFileViewerFind(gtx.Now, true)
-		st.markUpdated(gtx.Now)
-		ui.refreshFileViewerWatchBaseline(st)
+		ui.applyPendingFileViewerUpdate(st, gtx.Now)
 		gtx.Execute(op.InvalidateCmd{})
 	}
 
@@ -1532,7 +1534,7 @@ func (ui *UI) pumpFileViewerState(gtx layout.Context) {
 				st.pendingEncodingBOM = res.encodingBOM
 				st.pendingImagePreview = res.imagePreview
 				st.pendingImage = res.image
-				st.pendingImageData = append([]byte(nil), res.imageData...)
+				st.pendingImageData = res.imageData
 				st.pendingImageFormat = res.imageFormat
 				st.pendingImageSize = res.imageSize
 				st.pendingImagePage = res.imagePage
@@ -1567,7 +1569,7 @@ func (ui *UI) pumpFileViewerState(gtx layout.Context) {
 			st.detectedEncodingBOM = res.encodingBOM
 			st.detectedImagePreview = res.imagePreview
 			st.imagePreview = res.image
-			st.imagePreviewData = append([]byte(nil), res.imageData...)
+			st.imagePreviewData = res.imageData
 			st.imagePreviewFormat = res.imageFormat
 			st.imagePreviewSize = res.imageSize
 			st.imagePreviewPage = res.imagePage
@@ -1579,7 +1581,6 @@ func (ui *UI) pumpFileViewerState(gtx layout.Context) {
 			if st.mode == "file" && !st.editDirty {
 				st.editableContent = res.editableContent
 				st.editBaselineText = res.editableContent
-				st.contentEditor.SetText(res.editableContent)
 			}
 			if updateAction != viewerUpdateSame {
 				st.pdfDoc.reset()
@@ -1619,11 +1620,13 @@ func (ui *UI) pumpFileViewerState(gtx layout.Context) {
 func (ui *UI) scheduleFileViewerWatch(gtx layout.Context) {
 	st := ui.fileViewer
 	if st == nil || st.loading || st.editMode || st.editDirty || st.saving {
+		ui.viewerWaker.stop()
 		return
 	}
 
 	interval := 500 * time.Millisecond
 	if st.mode == "command" {
+		ui.viewerWaker.stop()
 		if st.commandInfinite {
 			return
 		}
@@ -1652,7 +1655,40 @@ func (ui *UI) scheduleFileViewerWatch(gtx layout.Context) {
 			ui.startFileViewerWatchStat(st, false)
 		}
 	}
-	gtx.Execute(op.InvalidateCmd{At: st.nextWatchCheck})
+	if st.mode == "command" || ui.invalidate == nil {
+		gtx.Execute(op.InvalidateCmd{At: st.nextWatchCheck})
+		return
+	}
+	if st.pendingUpdate && st.userIsBrowsing(gtx.Now) {
+		gtx.Execute(op.InvalidateCmd{At: st.userBrowseUntil})
+	}
+	if ui.viewerWaker == nil {
+		ui.viewerWaker = &diskWaker[viewerFileProbe]{}
+	}
+	ui.viewerWaker.watch([]viewerFileProbe{st.fileProbe()}, st.nextWatchCheck, interval, ui.invalidate)
+}
+
+// viewerFileProbe is the viewed file as last seen, watched by a diskWaker.
+type viewerFileProbe struct {
+	target viewerWatchTarget
+	stat   func(viewerWatchTarget) (os.FileInfo, error)
+	seen   fileViewerWatchResult
+}
+
+func (st *fileViewerState) fileProbe() viewerFileProbe {
+	return viewerFileProbe{
+		target: st.watchTarget(),
+		stat:   statViewerWatchTargetFunc,
+		seen:   fileViewerWatchResult{exists: st.watchExists, size: st.watchSize, modTime: st.watchModTime},
+	}
+}
+
+func (p viewerFileProbe) changed() bool {
+	return !p.seen.sameFile(readViewerWatchResult(p.stat, p.target))
+}
+
+func (p viewerFileProbe) equal(other viewerFileProbe) bool {
+	return p.target == other.target && p.seen.sameFile(other.seen)
 }
 
 // fileViewerWatchResult is one stat of the viewed file, taken off the frame.
@@ -1666,6 +1702,21 @@ type fileViewerWatchResult struct {
 	exists  bool
 	size    int64
 	modTime time.Time
+}
+
+func readViewerWatchResult(stat func(viewerWatchTarget) (os.FileInfo, error), target viewerWatchTarget) fileViewerWatchResult {
+	info, err := stat(target)
+	if err != nil {
+		return fileViewerWatchResult{}
+	}
+	return fileViewerWatchResult{exists: true, size: info.Size(), modTime: info.ModTime()}
+}
+
+func (r fileViewerWatchResult) sameFile(other fileViewerWatchResult) bool {
+	if !r.exists || !other.exists {
+		return r.exists == other.exists
+	}
+	return r.size == other.size && r.modTime.Equal(other.modTime)
 }
 
 // viewerWatchTarget is what a watch worker needs to stat the file, resolved on
@@ -1716,12 +1767,8 @@ func (ui *UI) startFileViewerWatchStat(st *fileViewerState, capture bool) {
 	target := st.watchTarget()
 	stat := statViewerWatchTargetFunc
 	go func() {
-		res := fileViewerWatchResult{seq: seq, capture: capture}
-		if info, err := stat(target); err == nil {
-			res.exists = true
-			res.size = info.Size()
-			res.modTime = info.ModTime()
-		}
+		res := readViewerWatchResult(stat, target)
+		res.seq, res.capture = seq, capture
 		sendViewerWatchResult(ch, res)
 		ui.invalidateFromWorker()
 	}()
@@ -1917,51 +1964,18 @@ func viewerTotalLines(content string) int {
 	return strings.Count(content, "\n") + 1
 }
 
-func viewerLineStartRune(content string, line int) int {
-	if line <= 0 || content == "" {
-		return 0
-	}
-	curLine := 0
-	runePos := 0
-	for _, r := range content {
-		if curLine >= line {
-			break
-		}
-		runePos++
-		if r == '\n' {
-			curLine++
-		}
-	}
-	return runePos
-}
-
 func viewerScrollToLine(st *fileViewerState, line int) {
-	if st == nil {
+	if st == nil || !st.editMode || st.mode != "file" || !st.editVirtualReady {
 		return
 	}
-	if st.editMode && st.mode == "file" && st.editVirtualReady {
-		if line < 0 {
-			line = 0
-		}
-		if line >= len(st.stream.lines) {
-			line = len(st.stream.lines) - 1
-		}
-		if line < 0 {
-			line = 0
-		}
-		virtualEditSetCaret(&st.stream, st.stream.lineByteStart(line), false)
-		st.revealVirtualEditCaret()
-		return
+	if line >= len(st.stream.lines) {
+		line = len(st.stream.lines) - 1
 	}
-	total := viewerTotalLines(st.content)
 	if line < 0 {
 		line = 0
 	}
-	if line > total-1 {
-		line = total - 1
-	}
-	pos := viewerLineStartRune(st.content, line)
-	st.contentEditor.SetCaret(pos, pos)
+	virtualEditSetCaret(&st.stream, st.stream.lineByteStart(line), false)
+	st.revealVirtualEditCaret()
 }
 
 func viewerScrollByLines(st *fileViewerState, lines int) bool {
@@ -2175,10 +2189,7 @@ func (st *fileViewerState) setWatchBaseline(res fileViewerWatchResult) {
 }
 
 func (st *fileViewerState) watchStatChanged(res fileViewerWatchResult) bool {
-	if !res.exists {
-		return st.watchExists
-	}
-	return !st.watchExists || st.watchSize != res.size || !st.watchModTime.Equal(res.modTime)
+	return !st.fileProbe().seen.sameFile(res)
 }
 
 func (ui *UI) viewerTextSize() unit.Sp {
@@ -2954,9 +2965,9 @@ func readViewerFile(path, encoding string, maxBytes int, _ time.Time, remote *pa
 		err  error
 	)
 	if unlimitedPreview {
-		data, err = io.ReadAll(reader)
+		data, err = readAllSized(reader, size)
 	} else {
-		data, err = io.ReadAll(io.LimitReader(reader, int64(maxBytes)))
+		data, err = readAllSized(io.LimitReader(reader, int64(maxBytes)), min(size, int64(maxBytes)))
 	}
 	if err != nil {
 		return "", "", err.Error(), viewerReadInfo{}
@@ -2995,6 +3006,17 @@ func readViewerFile(path, encoding string, maxBytes int, _ time.Time, remote *pa
 	return content, fmt.Sprintf("%s: %d bytes", prefix, len(data)), "", info
 }
 
+// readAllSized is io.ReadAll for a source expected to hold size bytes, which
+// saves growing the buffer by copying it. The size may be wrong: an archive can
+// claim anything, so only so much is reserved up front.
+func readAllSized(r io.Reader, size int64) ([]byte, error) {
+	const maxReserve = 512 << 20
+	reserve := int(min(max(size, 0), maxReserve)) + bytes.MinRead
+	buf := bytes.NewBuffer(make([]byte, 0, reserve))
+	_, err := buf.ReadFrom(r)
+	return buf.Bytes(), err
+}
+
 func decodeViewerImagePreview(path string, data []byte) (viewerReadInfo, bool) {
 	if !viewerLooksPreviewableImage(path, data) {
 		return viewerReadInfo{}, false
@@ -3010,7 +3032,7 @@ func decodeViewerImagePreview(path string, data []byte) (viewerReadInfo, bool) {
 	return viewerReadInfo{
 		imagePreview:   true,
 		image:          img,
-		imageData:      append([]byte(nil), data...),
+		imageData:      data,
 		imageFormat:    normalizeViewerImageFormat(format),
 		imageSize:      image.Pt(cfg.Width, cfg.Height),
 		imagePage:      0,
@@ -3032,11 +3054,10 @@ func decodeViewerPDFPreview(localPath string, data []byte, page int) (viewerRead
 	if err != nil {
 		return viewerReadInfo{}, fmt.Errorf("pdf preview failed: %w", err)
 	}
-	imageData := append([]byte(nil), data...)
 	return viewerReadInfo{
 		imagePreview:   true,
 		image:          rendered.Image,
-		imageData:      imageData,
+		imageData:      data,
 		imageFormat:    "pdf",
 		imageSize:      rendered.Size,
 		imagePage:      rendered.Page,

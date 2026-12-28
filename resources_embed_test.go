@@ -50,3 +50,22 @@ func TestBundledNerdFontFamilies(t *testing.T) {
 		t.Fatal("Iosevka Nerd Font Mono should be marked monospace")
 	}
 }
+
+func TestBundledFontsHaveIndependentReaders(t *testing.T) {
+	path := EmbeddedFiraCodeNerdFontMonoRegularPath
+	a, ok := BundledFontReader(path)
+	if !ok {
+		t.Fatal("font reader missing")
+	}
+	b, _ := BundledFontReader(path)
+	data, _ := BundledFont(path)
+	want := data[0]
+	data[0] ^= 255
+	first, err := a.ReadByte()
+	if err != nil || first != want || b.Len() != len(data) {
+		t.Fatal("font data or offset shared between callers")
+	}
+	if _, ok := BundledFontReader("unknown"); ok {
+		t.Fatal("unknown font should not resolve")
+	}
+}

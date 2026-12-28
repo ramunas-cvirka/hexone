@@ -651,7 +651,7 @@ func TestFileViewerModeTabTrailingActionTogglesBothWays(t *testing.T) {
 				content:          "alpha",
 				editBaselineText: "alpha",
 			}
-			st.contentEditor.SetText("alpha")
+			st.editableContent = "alpha"
 			st.stream.SetContent("alpha")
 			if mode == "hex" {
 				st.hex = newHexViewerState()

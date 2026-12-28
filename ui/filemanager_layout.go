@@ -768,9 +768,10 @@ func (ui *UI) layoutFilePaneNotice(th *material.Theme, gtx layout.Context, pane 
 		return layout.Dimensions{}
 	}
 
-	gtx.Execute(op.InvalidateCmd{At: hideAt})
 	if animating {
 		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(16 * time.Millisecond)})
+	} else {
+		gtx.Execute(op.InvalidateCmd{At: pane.noticeUntil})
 	}
 
 	offsetY := gtx.Dp(filePaneNoticeSlideDp) - int(float32(gtx.Dp(filePaneNoticeSlideDp))*alpha)
@@ -1310,6 +1311,18 @@ func clampFilePaneMenuPoint(anchor, size, bounds image.Point) image.Point {
 	return anchor
 }
 
+func filePaneTableTextMeasure(th *material.Theme, gtx layout.Context, style filePaneTextMeasureKey) func(string) int {
+	return measureEqualLengthsOnce(style.typeface, func(text string) int {
+		lbl := material.Body2(th, text)
+		lbl.Font.Typeface = style.typeface
+		lbl.Font.Weight = font.Medium
+		lbl.TextSize = style.textSize
+		lbl.MaxLines = 1
+		lbl.Truncator = ""
+		return measureLabelUnconstrained(gtx, lbl).Size.X
+	})
+}
+
 func (ui *UI) layoutFilePaneTable(th *material.Theme, gtx layout.Context, idx int, pane *filePaneState) layout.Dimensions {
 	if pane == nil || pane.table == nil || pane.model == nil {
 		return layout.Dimensions{}
@@ -1321,15 +1334,7 @@ func (ui *UI) layoutFilePaneTable(th *material.Theme, gtx layout.Context, idx in
 			pxPerDp:  gtx.Metric.PxPerDp,
 			pxPerSp:  gtx.Metric.PxPerSp,
 		}
-		pane.model.setTextMeasurerForStyle(measureKey, func(text string) int {
-			lbl := material.Body2(th, text)
-			lbl.Font.Typeface = pane.table.Typeface
-			lbl.Font.Weight = font.Medium
-			lbl.TextSize = pane.table.TextSize
-			lbl.MaxLines = 1
-			lbl.Truncator = ""
-			return measureLabelUnconstrained(gtx, lbl).Size.X
-		})
+		pane.model.setTextMeasurerForStyle(measureKey, filePaneTableTextMeasure(th, gtx, measureKey))
 		defer pane.model.setTextMeasurerForStyle(measureKey, nil)
 	}
 

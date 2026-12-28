@@ -110,8 +110,8 @@ type TerminalCell struct {
 }
 
 type TerminalState struct {
-	Mu   sync.RWMutex
-	Grid [][]TerminalCell
+	Mu       sync.RWMutex
+	revision uint64 // Invalidate cached drawing even when the cursor has not moved.
 
 	Cursor struct{ X, Y int }
 
@@ -140,10 +140,13 @@ type terminalProcess interface {
 }
 
 type terminalSession struct {
-	State TerminalState
+	State  TerminalState
+	render terminalRenderCache // owned by the UI goroutine
 
 	term       *headlessterm.Terminal
 	parserMu   sync.Mutex
+	scrollback *terminalScrollback // term's scrollback; guarded by parserMu
+	rowCells   []headlessterm.Cell // virtualRow's result; guarded by parserMu
 	outputNorm terminalOutputNormalizer
 	modeMu     sync.RWMutex
 	modes      terminalModes
@@ -244,6 +247,7 @@ func newTerminalSession(invalidate func(), preferredRows ...int) *terminalSessio
 	}
 	st := &terminalSession{
 		rows:            rows,
+		scrollback:      newTerminalScrollback(terminalScrollbackLines),
 		cols:            terminalDefaultCols,
 		commandReliable: true,
 		find: terminalFindState{
@@ -257,7 +261,7 @@ func newTerminalSession(invalidate func(), preferredRows ...int) *terminalSessio
 	}
 	st.term = headlessterm.New(
 		headlessterm.WithSize(rows, terminalDefaultCols),
-		headlessterm.WithScrollback(headlessterm.NewMemoryScrollback(4000)),
+		headlessterm.WithScrollback(st.scrollback),
 		headlessterm.WithSixel(false),
 		headlessterm.WithKitty(false),
 		headlessterm.WithMiddleware(st.terminalMiddleware()),
@@ -710,6 +714,8 @@ func (ui *UI) Close() {
 	if ui == nil {
 		return
 	}
+	ui.dirWaker.stop()
+	ui.viewerWaker.stop()
 	ui.closeAllTerminalTabs()
 }
 
@@ -1019,6 +1025,7 @@ func (s *terminalSession) setActive(active bool) {
 		return
 	}
 	if !active {
+		s.render = terminalRenderCache{}
 		s.stopKeyRepeat("")
 	}
 	s.procMu.Lock()
@@ -1045,6 +1052,7 @@ func (s *terminalSession) Close() {
 	if s == nil {
 		return
 	}
+	s.render = terminalRenderCache{}
 	s.stopKeyRepeat("")
 	s.procMu.Lock()
 	s.closing = true
@@ -1735,10 +1743,11 @@ func (s *terminalSession) virtualLineTextWithColumnMap(row, cols, scrollback int
 	var b strings.Builder
 	byteCols := make([]int, 0, cols)
 	lastNonSpaceByte := -1
+	cells := s.virtualRow(row, cols, scrollback, alternate)
 	for col := 0; col < cols; col++ {
 		r := ' '
-		if cell, ok := s.virtualCell(row, col, scrollback, alternate); ok {
-			tc := terminalCellFromHeadless(cell)
+		if col < len(cells) {
+			tc := terminalCellFromHeadless(cells[col])
 			if tc.Rune != 0 {
 				r = tc.Rune
 			}
@@ -2340,12 +2349,9 @@ func (s *terminalSession) virtualLineText(row, fromCol, toCol, scrollback int, a
 	if s == nil || s.term == nil || fromCol > toCol {
 		return ""
 	}
+	cells := s.virtualRow(row, toCol+1, scrollback, alternate)
 	var b strings.Builder
-	for col := fromCol; col <= toCol; col++ {
-		cell, ok := s.virtualCell(row, col, scrollback, alternate)
-		if !ok {
-			continue
-		}
+	for _, cell := range cells[min(max(fromCol, 0), len(cells)):] {
 		tc := terminalCellFromHeadless(cell)
 		if tc.Rune == 0 {
 			continue
@@ -2355,26 +2361,30 @@ func (s *terminalSession) virtualLineText(row, fromCol, toCol, scrollback int, a
 	return strings.TrimRight(b.String(), " ")
 }
 
-func (s *terminalSession) virtualCell(row, col, scrollback int, alternate bool) (headlessterm.Cell, bool) {
-	if s == nil || s.term == nil || col < 0 {
-		return headlessterm.Cell{}, false
+// virtualRow returns up to cols cells of a row counted from the oldest
+// scrollback line. A line saved at a narrower width has fewer. The caller holds
+// parserMu, and the result is valid until the next call.
+func (s *terminalSession) virtualRow(row, cols, scrollback int, alternate bool) []headlessterm.Cell {
+	if s == nil || s.term == nil || cols <= 0 {
+		return nil
 	}
+	cells := s.rowCells[:0]
 	if !alternate && row < scrollback {
-		line := s.term.ScrollbackLine(row)
-		if col >= len(line) {
-			return headlessterm.Cell{}, false
+		cells = s.scrollback.appendLine(cells, row)
+	} else {
+		if !alternate {
+			row -= scrollback
 		}
-		return line[col], true
+		for col := range cols {
+			cell := s.term.Cell(row, col)
+			if cell == nil {
+				break
+			}
+			cells = append(cells, *cell)
+		}
 	}
-	termRow := row
-	if !alternate {
-		termRow = row - scrollback
-	}
-	cell := s.term.Cell(termRow, col)
-	if cell == nil {
-		return headlessterm.Cell{}, false
-	}
-	return *cell, true
+	s.rowCells = cells
+	return cells[:min(cols, len(cells))]
 }
 
 func (s *terminalSession) setError(msg string) {
@@ -2426,43 +2436,17 @@ func (s *terminalSession) snapshot() {
 	if viewStart < 0 {
 		viewStart = 0
 	}
-	grid := make([][]TerminalCell, rows)
-	for row := 0; row < rows; row++ {
-		grid[row] = make([]TerminalCell, cols)
-		absoluteRow := viewStart + row
-		for col := 0; col < cols; col++ {
-			var cell *headlessterm.Cell
-			if !alternate && absoluteRow < scrollbackLen {
-				if line := s.term.ScrollbackLine(absoluteRow); col < len(line) {
-					cell = &line[col]
-				}
-			} else {
-				termRow := row
-				if !alternate {
-					termRow = absoluteRow - scrollbackLen
-				}
-				cell = s.term.Cell(termRow, col)
-			}
-			if cell != nil {
-				grid[row][col] = terminalCellFromHeadless(*cell)
-			}
-		}
-	}
 	cursorRow, cursorCol := s.term.CursorPos()
 	cursorVisible := s.term.CursorVisible()
 	s.parserMu.Unlock()
 
 	s.State.Mu.Lock()
-	active := s.State.Active
-	errText := s.State.Err
-	s.State.Grid = grid
+	s.State.revision++
 	s.State.Rows = rows
 	s.State.Cols = cols
 	s.State.Cursor.X = cursorCol
 	s.State.Cursor.Y = cursorRow + scrollOffset
 	s.State.CursorVisible = cursorVisible && scrollOffset == 0
-	s.State.Active = active
-	s.State.Err = errText
 	s.State.ScrollOffset = scrollOffset
 	s.State.Scrollback = scrollbackLen
 	s.State.ViewStart = viewStart
@@ -3931,26 +3915,8 @@ func terminalProcessWorkingDir(pid int) (string, bool) {
 	if pid <= 0 {
 		return "", false
 	}
-	switch runtime.GOOS {
-	case "linux", "android":
-		dir, err := os.Readlink("/proc/" + strconvItoa(pid) + "/cwd")
-		if err == nil && terminalDirExists(dir) {
-			return dir, true
-		}
-	case "darwin":
-		ctx, cancel := context.WithTimeout(context.Background(), terminalCwdProbeTimeout)
-		defer cancel()
-		out, err := exec.CommandContext(ctx, "lsof", "-a", "-p", strconvItoa(pid), "-d", "cwd", "-Fn").Output()
-		if err == nil {
-			for _, line := range strings.Split(string(out), "\n") {
-				if strings.HasPrefix(line, "n") {
-					dir := strings.TrimSpace(strings.TrimPrefix(line, "n"))
-					if terminalDirExists(dir) {
-						return dir, true
-					}
-				}
-			}
-		}
+	if dir, ok := processWorkingDir(pid); ok && terminalDirExists(dir) {
+		return dir, true
 	}
 	return "", false
 }
@@ -4088,6 +4054,7 @@ func (ui *UI) layoutTerminalPane(th *material.Theme, gtx layout.Context) layout.
 	if st == nil || !st.active() {
 		return layout.Dimensions{}
 	}
+	ui.fonts.ensure(th, regular(ui.terminalBaseTypeface()), bold(ui.terminalBaseTypeface()))
 	cellW, cellH := ui.terminalCellSize(th, gtx)
 	if cellW <= 0 {
 		cellW = 8
@@ -6015,6 +5982,7 @@ func (ui *UI) drawTerminalGrid(th *material.Theme, gtx layout.Context, st *termi
 	defer gridClip.Pop()
 
 	st.State.Mu.RLock()
+	revision := st.State.revision
 	cursorX := st.State.Cursor.X
 	cursorY := st.State.Cursor.Y
 	cursorVisible := st.State.CursorVisible
@@ -6026,6 +5994,28 @@ func (ui *UI) drawTerminalGrid(th *material.Theme, gtx layout.Context, st *termi
 	st.State.Mu.RUnlock()
 	selectionStart, selectionEnd, selectionActive := st.selectionSnapshot()
 
+	top, offset, count := st.displayRows(cellH)
+	key := terminalRenderKey{
+		revision: revision, size: gtx.Constraints.Max, cell: image.Pt(cellW, cellH),
+		top: top, offset: offset, rows: count, cols: cols, scrollback: scrollback, alternate: alternate,
+		start: selectionStart, end: selectionEnd, selected: selectionActive,
+		face: ui.terminalBaseTypeface(), fontSize: ui.terminalTextSize(), metric: gtx.Metric, locale: gtx.Locale, shaper: th.Shaper,
+	}
+	st.render.draw(gtx, key, func(ctx layout.Context) int { return ui.paintTerminalCells(th, ctx, st, key) })
+
+	cursorAbs := viewStart + cursorY
+	cursorDrawY := offset + (cursorAbs-top)*cellH
+	if focused && cursorVisible && cursorX >= 0 && cursorDrawY >= 0 && cursorX < min(cols, gtx.Constraints.Max.X/cellW) && cursorDrawY < gtx.Constraints.Max.Y {
+		rect := image.Rect(cursorX*cellW, cursorDrawY, (cursorX+1)*cellW, cursorDrawY+cellH)
+		paint.FillShape(gtx.Ops, terminalCursor, clip.Rect(rect).Op())
+	}
+	if strings.TrimSpace(errText) != "" {
+		ui.drawTerminalStatus(th, gtx, errText, cellW, cellH)
+	}
+}
+
+func (ui *UI) paintTerminalCells(th *material.Theme, gtx layout.Context, st *terminalSession, key terminalRenderKey) int {
+	cellW, cellH := key.cell.X, key.cell.Y
 	defaultBG := terminalColor(nil, false)
 	paint.FillShape(gtx.Ops, defaultBG, clip.Rect(image.Rectangle{Max: gtx.Constraints.Max}).Op())
 	maxRows := gtx.Constraints.Max.Y / cellH
@@ -6033,30 +6023,45 @@ func (ui *UI) drawTerminalGrid(th *material.Theme, gtx layout.Context, st *termi
 		maxRows++
 	}
 	maxCols := gtx.Constraints.Max.X / cellW
-	if cols > 0 && maxCols > cols {
-		maxCols = cols
+	if key.cols > 0 && maxCols > key.cols {
+		maxCols = key.cols
 	}
-	displayTop, displayY, displayCount := st.displayRows(cellH)
+	displayTop, displayY, displayCount := key.top, key.offset, key.rows
 	if maxRows > 0 && displayCount > maxRows+1 {
 		displayCount = maxRows + 1
 	}
 
-	grid := make([][]TerminalCell, displayCount)
+	grid := st.render.cells
+	if cap(grid) < maxCols*displayCount {
+		grid = make([]TerminalCell, maxCols*displayCount)
+	}
+	grid = grid[:maxCols*displayCount]
+	st.render.cells = grid
 	st.parserMu.Lock()
 	for y := 0; y < displayCount; y++ {
-		row := make([]TerminalCell, maxCols)
-		absoluteRow := displayTop + y
-		for x := 0; x < maxCols; x++ {
-			if cell, ok := st.virtualCell(absoluteRow, x, scrollback, alternate); ok {
-				row[x] = terminalCellFromHeadless(cell)
+		row := grid[y*maxCols : (y+1)*maxCols]
+		cells := st.virtualRow(displayTop+y, maxCols, key.scrollback, key.alternate)
+		for x := range row {
+			if x < len(cells) {
+				row[x] = terminalCellFromHeadless(cells[x])
+			} else {
+				row[x] = TerminalCell{}
 			}
 		}
-		grid[y] = row
 	}
 	st.parserMu.Unlock()
 
-	for y := 0; y < len(grid); y++ {
-		row := grid[y]
+	if ui.fonts != nil {
+		ui.fonts.ensureTerminalFallbacks(th, grid)
+	}
+	typeface := ui.terminalTypeface()
+	draws := 0
+	ascii := terminalASCII{
+		params: terminalTextParams(gtx, typeface, key.fontSize, cellW, cellH, false),
+		yOff:   uitheme.OpticalTextYOffsetPx(gtx, key.face, key.fontSize),
+	}
+	for y := 0; y < displayCount; y++ {
+		row := grid[y*maxCols : (y+1)*maxCols]
 		absoluteRow := displayTop + y
 		rowY := displayY + y*cellH
 		if rowY >= gtx.Constraints.Max.Y || rowY+cellH <= 0 {
@@ -6064,11 +6069,18 @@ func (ui *UI) drawTerminalGrid(th *material.Theme, gtx layout.Context, st *termi
 		}
 		for x := 0; x < len(row); x++ {
 			cell := row[x]
+			if th.Shaper != nil && !key.selected && cell.BG == defaultBG && cell.Rune > ' ' && cell.Rune < 127 {
+				if n := ascii.drawRun(th.Shaper, gtx, row[x:], image.Pt(x*cellW, rowY), cellW); n > 0 {
+					x += n - 1
+					draws++
+					continue
+				}
+			}
 			rect := image.Rect(x*cellW, rowY, (x+1)*cellW, rowY+cellH)
 			if !sameNRGBA(cell.BG, defaultBG) {
 				paint.FillShape(gtx.Ops, cell.BG, clip.Rect(rect).Op())
 			}
-			if selectionActive && terminalPointSelected(absoluteRow, x, selectionStart, selectionEnd) {
+			if key.selected && terminalPointSelected(absoluteRow, x, key.start, key.end) {
 				paint.FillShape(gtx.Ops, terminalSelect, clip.Rect(rect).Op())
 			}
 			if cell.Rune == 0 || cell.Rune == ' ' {
@@ -6078,7 +6090,8 @@ func (ui *UI) drawTerminalGrid(th *material.Theme, gtx layout.Context, st *termi
 			if drawTerminalBoxRune(gtx, rect.Min, glyphW, cellH, cell.Rune, cell.FG) {
 				continue
 			}
-			ui.drawTerminalRune(th, gtx, rect.Min, glyphW, cellH, cell.Rune, cell.FG, cell.Bold)
+			draws++
+			ui.drawTerminalRune(th, gtx, typeface, rect.Min, glyphW, cellH, cell.Rune, cell.FG, cell.Bold)
 		}
 		rowEndX := len(row) * cellW
 		if rowEndX < gtx.Constraints.Max.X && len(row) > 0 {
@@ -6089,15 +6102,7 @@ func (ui *UI) drawTerminalGrid(th *material.Theme, gtx layout.Context, st *termi
 		}
 	}
 
-	cursorAbs := viewStart + cursorY
-	cursorDrawY := displayY + (cursorAbs-displayTop)*cellH
-	if focused && cursorVisible && cursorX >= 0 && cursorDrawY >= 0 && cursorX < maxCols && cursorDrawY < gtx.Constraints.Max.Y {
-		rect := image.Rect(cursorX*cellW, cursorDrawY, (cursorX+1)*cellW, cursorDrawY+cellH)
-		paint.FillShape(gtx.Ops, terminalCursor, clip.Rect(rect).Op())
-	}
-	if strings.TrimSpace(errText) != "" {
-		ui.drawTerminalStatus(th, gtx, errText, cellW, cellH)
-	}
+	return draws
 }
 
 func terminalGlyphCellWidth(row []TerminalCell, x, maxCols int) int {
@@ -6124,30 +6129,25 @@ func (ui *UI) drawTerminalStatus(th *material.Theme, gtx layout.Context, msg str
 		y = 0
 	}
 	paint.FillShape(gtx.Ops, color.NRGBA{R: 34, G: 12, B: 16, A: 236}, clip.Rect(image.Rect(0, y, gtx.Constraints.Max.X, y+cellH)).Op())
+	typeface := ui.terminalTypeface()
 	x := 0
 	for _, r := range msg {
 		if x >= maxRunes {
 			break
 		}
-		ui.drawTerminalRune(th, gtx, image.Pt(x*cellW, y), cellW, cellH, r, terminalError, false)
+		ui.drawTerminalRune(th, gtx, typeface, image.Pt(x*cellW, y), cellW, cellH, r, terminalError, false)
 		x++
 	}
 }
 
-func (ui *UI) drawTerminalRune(th *material.Theme, gtx layout.Context, pos image.Point, cellW, cellH int, r rune, fg color.NRGBA, bold bool) {
-	if th == nil || th.Shaper == nil || r == 0 {
-		return
-	}
+func terminalTextParams(gtx layout.Context, typeface font.Typeface, size unit.Sp, cellW, cellH int, bold bool) text.Parameters {
 	weight := font.Normal
 	if bold {
 		weight = font.Bold
 	}
-	size := ui.terminalTextSize()
-	face := ui.terminalBaseTypeface()
-	yOff := uitheme.OpticalTextYOffsetPx(gtx, face, size)
-	params := text.Parameters{
+	return text.Parameters{
 		Font: font.Font{
-			Typeface: ui.terminalTypeface(),
+			Typeface: typeface,
 			Weight:   weight,
 		},
 		PxPerEm:          fixed.I(gtx.Sp(size)),
@@ -6159,6 +6159,15 @@ func (ui *UI) drawTerminalRune(th *material.Theme, gtx layout.Context, pos image
 		LineHeightScale:  1,
 		DisableSpaceTrim: true,
 	}
+}
+
+func (ui *UI) drawTerminalRune(th *material.Theme, gtx layout.Context, typeface font.Typeface, pos image.Point, cellW, cellH int, r rune, fg color.NRGBA, bold bool) {
+	if th == nil || th.Shaper == nil || r == 0 {
+		return
+	}
+	size := ui.terminalTextSize()
+	yOff := uitheme.OpticalTextYOffsetPx(gtx, ui.terminalBaseTypeface(), size)
+	params := terminalTextParams(gtx, typeface, size, cellW, cellH, bold)
 	th.Shaper.LayoutString(params, string(r))
 
 	var glyphArray [8]text.Glyph

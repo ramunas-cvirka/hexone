@@ -346,14 +346,14 @@ func TestViewerFunctionBarExitDiscardsUnsavedTextChanges(t *testing.T) {
 		editBaselineText: "original",
 		content:          "changed",
 	}
-	st.contentEditor.SetText("changed")
+	st.editableContent = "changed"
 	ui.fileViewer = st
 
 	if !ui.performFunctionBarAction(functionBarActionExit, time.Now()) {
 		t.Fatal("viewer F10 Exit action should be handled")
 	}
-	if st.editMode || st.editDirty || st.contentEditor.Text() != "original" || st.content != "original" {
-		t.Fatalf("F10 text discard edit=%v dirty=%v editor=%q content=%q", st.editMode, st.editDirty, st.contentEditor.Text(), st.content)
+	if st.editMode || st.editDirty || st.virtualEditText() != "original" || st.content != "original" {
+		t.Fatalf("F10 text discard edit=%v dirty=%v editor=%q content=%q", st.editMode, st.editDirty, st.virtualEditText(), st.content)
 	}
 	if !ui.ConsumeWindowCloseRequest() {
 		t.Fatal("viewer F10 should request application exit after discarding text changes")

@@ -38,6 +38,7 @@ import (
 )
 
 type settingsModalState struct {
+	fontPreview   *text.Shaper
 	backdropClick widget.Clickable
 	closeClick    widget.Clickable
 	saveClick     widget.Clickable
@@ -4051,6 +4052,16 @@ func (ui *UI) layoutSettingsNavTabs(th *material.Theme, gtx layout.Context, st *
 }
 
 func (ui *UI) layoutSettingsTabContent(th *material.Theme, gtx layout.Context, st *settingsModalState, tab string) layout.Dimensions {
+	// The picker shows each label in its own font. Keep those extra faces
+	// local to the modal, including previews of unsaved choices on other tabs.
+	if ui.fonts != nil && tab == "fonts" && st.fontPreview == nil {
+		st.fontPreview = ui.fonts.previewShaper()
+	}
+	if st.fontPreview != nil {
+		preview := *th
+		preview.Shaper = st.fontPreview
+		th = &preview
+	}
 	switch tab {
 	case "general":
 		return ui.layoutSettingsGeneralTab(th, gtx, st)

@@ -120,7 +120,6 @@ func TestMarkdownF4EditF3PreviewF3CloseLifecycle(t *testing.T) {
 		editBaselineText: original,
 	}
 	st.stream.SetContent(original)
-	st.contentEditor.SetText(original)
 	st.markdown.setSource(st.path, original)
 	ui := NewUI(fm.DefaultConfig())
 	ui.Tabs = widget.Enum{Value: "tab0"}
@@ -139,8 +138,7 @@ func TestMarkdownF4EditF3PreviewF3CloseLifecycle(t *testing.T) {
 		t.Fatalf("edit label F3=%q want Preview", specs[2].label)
 	}
 
-	st.contentEditor.SetText("# Changed\n\nNew paragraph.\n")
-	ui.syncFileViewerTextEdit(st)
+	typeOverViewerText(t, ui, "# Changed\n\nNew paragraph.\n")
 	if !st.editDirty {
 		t.Fatal("raw Markdown edit should be dirty")
 	}
