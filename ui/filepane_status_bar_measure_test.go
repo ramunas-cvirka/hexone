@@ -13,6 +13,9 @@ import (
 	"hexone/filesys"
 
 	"gioui.org/font"
+	"gioui.org/font/gofont"
+	"gioui.org/text"
+	"gioui.org/widget/material"
 )
 
 // Text layout costs about 100 KB of garbage per name. Laying out every name of
@@ -99,5 +102,25 @@ func TestStatusBarNameWidthsMatchLayout(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A theme without the bundled fonts falls back to whatever the system has,
+// which on Linux is often proportional.
+func TestNameWidthsMatchLayoutWithoutBundledFonts(t *testing.T) {
+	ui := NewUI(nil)
+	th := material.NewTheme()
+	th.Shaper = text.NewShaper(text.NoSystemFonts(), text.WithCollection(gofont.Regular()))
+	gtx := statusBarTestContext(time.Unix(1700000000, 0))
+	style := filePaneTextMeasureKey{typeface: ui.mainTypeface(), textSize: 13, pxPerDp: 1, pxPerSp: 1}
+	bar := ui.filePaneStatusBarNameMeasure(th, gtx)
+	brief := filePaneTableTextMeasure(th, gtx, style)
+	for _, name := range []string{"illicit.li", "WWWWWW.MMM", "photos.rar"} {
+		if got, want := bar(name), ui.measureFilePaneStatusBarTextWidth(th, gtx, name); got != want {
+			t.Errorf("status bar width of %q = %d, want %d", name, got, want)
+		}
+		if got, want := brief(name), filePaneTableTextMeasure(th, gtx, style)(name); got != want {
+			t.Errorf("brief width of %q = %d, want %d", name, got, want)
+		}
 	}
 }

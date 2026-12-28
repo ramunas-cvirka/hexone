@@ -764,22 +764,28 @@ func (ui *UI) filePaneStatusBarNameMeasure(th *material.Theme, gtx layout.Contex
 
 // measureEqualLengthsOnce wraps measure for one pass over a listing. In a
 // bundled monospace font, plain ASCII text of equal length has equal width, so
-// each length is laid out once instead of each name.
+// each length is laid out once instead of each name. The theme may lack that font
+// and fall back to another, so check that narrow and wide letters agree.
 func measureEqualLengthsOnce(typeface font.Typeface, measure func(string) int) func(string) int {
 	if !resources.IsBundledMonospaceFontFamily(string(typeface)) {
 		return measure
 	}
 	var byLen map[int]int
+	monospace := false
 	return func(text string) int {
 		if !isPlainASCIIText(text) {
+			return measure(text)
+		}
+		if byLen == nil {
+			byLen = make(map[int]int)
+			monospace = measure("iiiiiiii") == measure("WWWWWWWW")
+		}
+		if !monospace {
 			return measure(text)
 		}
 		px, ok := byLen[len(text)]
 		if !ok {
 			px = measure(text)
-			if byLen == nil {
-				byLen = make(map[int]int)
-			}
 			byLen[len(text)] = px
 		}
 		return px
