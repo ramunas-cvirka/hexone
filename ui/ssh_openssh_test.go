@@ -10,6 +10,7 @@ import (
 	"errors"
 	"hexone/filesys"
 	"hexone/fm"
+	"hexone/shells"
 	"io"
 	"net"
 	"os"
@@ -27,7 +28,7 @@ import (
 func TestResolveOpenSSHConnectionSpecUsesEffectiveConfig(t *testing.T) {
 	oldRun := runOpenSSHConfigCommandFunc
 	t.Cleanup(func() { runOpenSSHConfigCommandFunc = oldRun })
-	runOpenSSHConfigCommandFunc = func(target terminalSSHTarget) (string, error) {
+	runOpenSSHConfigCommandFunc = func(target shells.SSHTarget) (string, error) {
 		if target.Host != "production" {
 			t.Fatalf("target host=%q want production", target.Host)
 		}
@@ -38,7 +39,7 @@ func TestResolveOpenSSHConnectionSpecUsesEffectiveConfig(t *testing.T) {
 			"userknownhostsfile ~/.ssh/known_hosts ~/.ssh/known_hosts2\n", nil
 	}
 
-	spec, err := resolveOpenSSHConnectionSpec(terminalSSHTarget{Host: "production"})
+	spec, err := resolveOpenSSHConnectionSpec(shells.SSHTarget{Host: "production"})
 	if err != nil {
 		t.Fatalf("resolveOpenSSHConnectionSpec: %v", err)
 	}
@@ -60,11 +61,11 @@ func TestResolveOpenSSHConnectionSpecUsesEffectiveConfig(t *testing.T) {
 func TestResolveOpenSSHConnectionSpecRejectsProxyJump(t *testing.T) {
 	oldRun := runOpenSSHConfigCommandFunc
 	t.Cleanup(func() { runOpenSSHConfigCommandFunc = oldRun })
-	runOpenSSHConfigCommandFunc = func(terminalSSHTarget) (string, error) {
+	runOpenSSHConfigCommandFunc = func(shells.SSHTarget) (string, error) {
 		return "hostname internal.test\nuser deploy\nport 22\nproxyjump bastion.test\n", nil
 	}
 
-	_, err := resolveOpenSSHConnectionSpec(terminalSSHTarget{Host: "internal"})
+	_, err := resolveOpenSSHConnectionSpec(shells.SSHTarget{Host: "internal"})
 	if err == nil {
 		t.Fatal("ProxyJump config should be rejected explicitly")
 	}
@@ -73,11 +74,11 @@ func TestResolveOpenSSHConnectionSpecRejectsProxyJump(t *testing.T) {
 func TestResolveOpenSSHConnectionSpecPropagatesConfigFailure(t *testing.T) {
 	oldRun := runOpenSSHConfigCommandFunc
 	t.Cleanup(func() { runOpenSSHConfigCommandFunc = oldRun })
-	runOpenSSHConfigCommandFunc = func(terminalSSHTarget) (string, error) {
+	runOpenSSHConfigCommandFunc = func(shells.SSHTarget) (string, error) {
 		return "", errors.New("malformed ssh config")
 	}
 
-	_, err := resolveOpenSSHConnectionSpec(terminalSSHTarget{Host: "production", User: "deploy"})
+	_, err := resolveOpenSSHConnectionSpec(shells.SSHTarget{Host: "production", User: "deploy"})
 	if err == nil || err.Error() != "malformed ssh config" {
 		t.Fatalf("config error=%v want malformed ssh config", err)
 	}
@@ -86,11 +87,11 @@ func TestResolveOpenSSHConnectionSpecPropagatesConfigFailure(t *testing.T) {
 func TestResolveOpenSSHConnectionSpecFallsBackOnlyWhenSSHIsMissing(t *testing.T) {
 	oldRun := runOpenSSHConfigCommandFunc
 	t.Cleanup(func() { runOpenSSHConfigCommandFunc = oldRun })
-	runOpenSSHConfigCommandFunc = func(terminalSSHTarget) (string, error) {
+	runOpenSSHConfigCommandFunc = func(shells.SSHTarget) (string, error) {
 		return "", errors.Join(errors.New("ssh unavailable"), exec.ErrNotFound)
 	}
 
-	spec, err := resolveOpenSSHConnectionSpec(terminalSSHTarget{Host: "srv.test", User: "deploy", Port: 2200, HasPort: true})
+	spec, err := resolveOpenSSHConnectionSpec(shells.SSHTarget{Host: "srv.test", User: "deploy", Port: 2200, HasPort: true})
 	if err != nil {
 		t.Fatalf("missing ssh fallback: %v", err)
 	}
@@ -102,14 +103,14 @@ func TestResolveOpenSSHConnectionSpecFallsBackOnlyWhenSSHIsMissing(t *testing.T)
 func TestResolveOpenSSHConnectionSpecDoesNotDropOptionsWhenSSHIsMissing(t *testing.T) {
 	oldRun := runOpenSSHConfigCommandFunc
 	t.Cleanup(func() { runOpenSSHConfigCommandFunc = oldRun })
-	runOpenSSHConfigCommandFunc = func(terminalSSHTarget) (string, error) {
+	runOpenSSHConfigCommandFunc = func(shells.SSHTarget) (string, error) {
 		return "", exec.ErrNotFound
 	}
 
-	_, err := resolveOpenSSHConnectionSpec(terminalSSHTarget{
+	_, err := resolveOpenSSHConnectionSpec(shells.SSHTarget{
 		Host:        "production",
 		User:        "deploy",
-		OpenSSHArgs: encodeTerminalOpenSSHArgs([]string{"-F", "custom.conf"}),
+		OpenSSHArgs: shells.EncodeSSHArgs([]string{"-F", "custom.conf"}),
 	})
 	if err == nil || !strings.Contains(err.Error(), "options cannot be honored") {
 		t.Fatalf("missing ssh with custom options error=%v", err)
@@ -119,7 +120,7 @@ func TestResolveOpenSSHConnectionSpecDoesNotDropOptionsWhenSSHIsMissing(t *testi
 func TestResolveOpenSSHConnectionSpecExpandsTokensAndGlobalKnownHosts(t *testing.T) {
 	oldRun := runOpenSSHConfigCommandFunc
 	t.Cleanup(func() { runOpenSSHConfigCommandFunc = oldRun })
-	runOpenSSHConfigCommandFunc = func(terminalSSHTarget) (string, error) {
+	runOpenSSHConfigCommandFunc = func(shells.SSHTarget) (string, error) {
 		return "hostname srv.test\n" +
 			"user deploy\n" +
 			"port 2222\n" +
@@ -128,7 +129,7 @@ func TestResolveOpenSSHConnectionSpecExpandsTokensAndGlobalKnownHosts(t *testing
 			"userknownhostsfile \"~/.ssh/known hosts\"\n", nil
 	}
 
-	spec, err := resolveOpenSSHConnectionSpec(terminalSSHTarget{Host: "production"})
+	spec, err := resolveOpenSSHConnectionSpec(shells.SSHTarget{Host: "production"})
 	if err != nil {
 		t.Fatalf("resolveOpenSSHConnectionSpec: %v", err)
 	}
@@ -142,15 +143,6 @@ func TestResolveOpenSSHConnectionSpecExpandsTokensAndGlobalKnownHosts(t *testing
 	}
 	if filepath.Base(spec.knownHostsFiles[0]) != "ssh_known_hosts" || filepath.Base(spec.knownHostsFiles[1]) != "known hosts" {
 		t.Fatalf("knownHostsFiles=%v", spec.knownHostsFiles)
-	}
-}
-
-func TestSplitOpenSSHConfigWordsPreservesWindowsPaths(t *testing.T) {
-	line := `C:\ProgramData\ssh\ssh_known_hosts "C:\Users\Test User\.ssh\known_hosts"`
-	got := splitOpenSSHConfigWords(line)
-	want := []string{`C:\ProgramData\ssh\ssh_known_hosts`, `C:\Users\Test User\.ssh\known_hosts`}
-	if strings.Join(got, "\n") != strings.Join(want, "\n") {
-		t.Fatalf("words=%q want %q", got, want)
 	}
 }
 
@@ -415,5 +407,16 @@ func TestCloseSSHPassphraseModalRemovesTransientSyncTab(t *testing.T) {
 	}
 	if len(ui.filePaneTabs[0].tabs) != 1 || ui.filePaneTabs[0].tabs[0] != original || ui.filePanes[0] != original {
 		t.Fatalf("canceled passphrase left transient tab: %+v", ui.filePaneTabs[0])
+	}
+}
+
+func TestOpenSSHConfigCommandArgsKeepConnectionOptions(t *testing.T) {
+	target, ok := shells.ParseSSHCommand("ssh -F \"C:/ssh configs/custom.conf\" -J bastion deploy@production")
+	if !ok {
+		t.Fatal("command not understood")
+	}
+	want := "-G\n-F\nC:/ssh configs/custom.conf\n-J\nbastion\n-l\ndeploy\n--\nproduction"
+	if got := strings.Join(openSSHConfigCommandArgs(target), "\n"); got != want {
+		t.Fatalf("ssh -G args=%q want %q", got, want)
 	}
 }

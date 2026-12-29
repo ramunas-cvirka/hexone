@@ -7,6 +7,7 @@ import (
 	"fmt"
 	resources "hexone"
 	"hexone/buildinfo"
+	"hexone/ui/kit"
 	"hexone/ui/widget/table"
 	"image"
 	"image/color"
@@ -18,11 +19,8 @@ import (
 	"gioui.org/font"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
-	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
-	"gioui.org/op/clip"
-	"gioui.org/op/paint"
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
@@ -63,9 +61,7 @@ type helpModalState struct {
 	bodyList      widget.List
 	doc           helpDocument
 	activeSection int
-	sectionPrev   int
-	sectionAnimAt time.Time
-	tabAnim       segmentedAnimState
+	section       kit.Choice
 	wantKeyFocus  bool
 	keyTag        struct{}
 	codeBlocks    map[string]*widget.Selectable
@@ -77,7 +73,7 @@ type helpInlineToken struct {
 }
 
 type helpModalTheme struct {
-	popup         filePanePopupTheme
+	popup         kit.PopupColors
 	shellBg       color.NRGBA
 	shellBorder   color.NRGBA
 	navBg         color.NRGBA
@@ -94,28 +90,31 @@ type helpModalTheme struct {
 func (ui *UI) helpModalColors() helpModalTheme {
 	popup := ui.filePanePopupTheme()
 
-	shellBg := mixNRGBA(popup.Bg, popup.ButtonBg, 0.28)
+	shellBg := kit.Mix(popup.Bg, popup.ButtonBg, 0.28)
 	shellBg.A = 248
-	shellBorder := mixNRGBA(popup.Border, popup.ButtonBorder, 0.35)
+	shellBorder := kit.Mix(popup.Border, popup.ButtonBorder, 0.35)
 	shellBorder.A = 78
 
-	navBg := mixNRGBA(popup.Bg, popup.ButtonBg, 0.62)
+	navBg := kit.Mix(popup.Bg, popup.ButtonBg, 0.62)
 	navBg.A = 244
-	navSliderBg := mixNRGBA(popup.ButtonBg, popup.ActiveBg, 0.86)
+	navSliderBg := kit.Mix(popup.ButtonBg, popup.ActiveBg, 0.86)
 	navSliderBg.A = 248
 
-	headingText := mixNRGBA(popup.Text, popup.Title, 0.42)
-	bulletText := mixNRGBA(popup.Text, popup.ActiveText, 0.58)
+	headingText := kit.Mix(popup.Text, popup.Title, 0.42)
+	bulletText := kit.Mix(popup.Text, popup.ActiveText, 0.58)
 
-	codeText := mixNRGBA(popup.Text, popup.Title, 0.18)
+	codeText := kit.Mix(popup.Text, popup.Title, 0.18)
 	codeSelection := popup.ActiveBg
 	codeSelection.A = 136
 
-	chipBg := mixNRGBA(popup.ButtonBg, popup.HoverBg, 0.36)
+	chipText := kit.Mix(popup.Text, popup.HoverText, 0.2)
+	if kit.Luminance(popup.Bg) > kit.Luminance(popup.Text) {
+		chipText = popup.Text
+	}
+	chipBg := kit.Readable(kit.Mix(popup.ButtonBg, popup.HoverBg, 0.36), chipText, 7.1)
 	chipBg.A = 248
-	chipBorder := mixNRGBA(popup.ButtonBorder, popup.HoverText, 0.16)
+	chipBorder := kit.Mix(popup.ButtonBorder, popup.HoverText, 0.16)
 	chipBorder.A = 86
-	chipText := mixNRGBA(popup.Text, popup.HoverText, 0.2)
 
 	return helpModalTheme{
 		popup:         popup,
@@ -389,62 +388,12 @@ func (st *helpModalState) setActiveSection(next int, now time.Time) bool {
 	if st.activeSection == next {
 		return false
 	}
-	st.sectionPrev = st.activeSection
-	st.sectionAnimAt = now
+	st.section.From(helpSectionKey(st.activeSection), now)
 	st.activeSection = next
 	st.bodyList = widget.List{List: layout.List{Axis: layout.Vertical}}
 	st.wantKeyFocus = true
-	st.tabAnim.setPulse(helpSectionKey(next), now)
+	st.section.SetPulse(helpSectionKey(next), now)
 	return true
-}
-
-func (st *helpModalState) sectionFill(now time.Time, index int) (float32, bool) {
-	if st == nil || index < 0 || index >= len(st.doc.Sections) {
-		return 0, false
-	}
-	current := st.activeSection
-	if st.sectionAnimAt.IsZero() || st.sectionPrev == current {
-		if index == current {
-			return 1, false
-		}
-		return 0, false
-	}
-	elapsed := now.Sub(st.sectionAnimAt)
-	if elapsed >= toolbarAnimDur {
-		st.sectionPrev = current
-		st.sectionAnimAt = time.Time{}
-		if index == current {
-			return 1, false
-		}
-		return 0, false
-	}
-	t := smoothstep01(clamp01(float32(elapsed) / float32(toolbarAnimDur)))
-	if index == current {
-		return t, true
-	}
-	if index == st.sectionPrev {
-		return 1 - t, true
-	}
-	return 0, true
-}
-
-func (st *helpModalState) sectionPosition(now time.Time) (float32, bool) {
-	if st == nil {
-		return 0, false
-	}
-	current := float32(st.activeSection)
-	if st.sectionAnimAt.IsZero() || st.sectionPrev == st.activeSection {
-		return current, false
-	}
-	elapsed := now.Sub(st.sectionAnimAt)
-	if elapsed >= toolbarAnimDur {
-		st.sectionPrev = st.activeSection
-		st.sectionAnimAt = time.Time{}
-		return current, false
-	}
-	t := smoothstep01(clamp01(float32(elapsed) / float32(toolbarAnimDur)))
-	prev := float32(st.sectionPrev)
-	return prev + (current-prev)*t, true
 }
 
 func (st *helpModalState) codeSelectable(sectionIndex, blockIndex int) *widget.Selectable {
@@ -533,129 +482,28 @@ func (ui *UI) layoutHelpModal(th *material.Theme, gtx layout.Context) layout.Dim
 		}
 	}
 
-	dims := st.backdropClick.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		defer clip.Rect(image.Rectangle{Max: gtx.Constraints.Max}).Push(gtx.Ops).Pop()
-		paint.FillShape(gtx.Ops, color.NRGBA{A: 150}, clip.Rect(image.Rectangle{Max: gtx.Constraints.Max}).Op())
-
-		width := gtx.Dp(unit.Dp(900))
-		maxW := gtx.Constraints.Max.X - gtx.Dp(unit.Dp(18))
-		maxH := gtx.Constraints.Max.Y - gtx.Dp(unit.Dp(18))
-		height := responsiveModalHeight(gtx, maxH)
-		if width > maxW {
-			width = maxW
-		}
-		if width < 560 {
-			width = 560
-		}
-
-		m := op.Record(gtx.Ops)
-		card := fixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
-			return fixedHeight(gtx, height, func(gtx layout.Context) layout.Dimensions {
-				return fillRoundedBox(
-					gtx,
-					gtx.Dp(unit.Dp(filePaneOverlayCornerDp)),
-					theme.shellBg,
-					theme.shellBorder,
-					func(gtx layout.Context) layout.Dimensions {
-						return layout.UniformInset(unit.Dp(10)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-							dims := layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-									return ui.layoutHelpModalHeader(th, gtx, st, theme)
-								}),
-								layout.Rigid(layout.Spacer{Height: unit.Dp(7)}.Layout),
-								layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-									return ui.layoutHelpModalBody(th, gtx, st, theme)
-								}),
-							)
-							ui.applyHelpModalCursor(gtx, st)
-							return dims
-						})
-					},
-				)
-			})
-		})
-		call := m.Stop()
-		x := (gtx.Constraints.Max.X - card.Size.X) / 2
-		y := (gtx.Constraints.Max.Y - card.Size.Y) / 2
-		if x < 0 {
-			x = 0
-		}
-		if y < 0 {
-			y = 0
-		}
-		offset := op.Offset(image.Pt(x, y)).Push(gtx.Ops)
-		call.Add(gtx.Ops)
-		offset.Pop()
-		return layout.Dimensions{Size: gtx.Constraints.Max}
+	dims := kit.Dialog{Width: 900, MinWidth: 560, Height: responsiveModalHeight(gtx, gtx.Constraints.Max.Y-2*gtx.Dp(kit.DialogMargin))}.Layout(gtx, &st.backdropClick, func(gtx layout.Context) layout.Dimensions {
+		style := ui.settingsStyle(th)
+		return style.Column(gtx, st.doc.Title, &st.closeClick, nil,
+			layout.Rigid(style.Caption(buildinfo.HelpVersionText()+"  ·  Up/Down switches topics. F1 or Esc closes help.").Layout),
+			kit.Gap(kit.SpaceL),
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				return ui.layoutHelpModalBody(th, gtx, st, theme)
+			}),
+		)
 	})
 	return dims
-}
-
-func (ui *UI) applyHelpModalCursor(gtx layout.Context, st *helpModalState) {
-	if ui == nil || st == nil {
-		return
-	}
-	if st.closeClick.Hovered() {
-		pointer.CursorPointer.Add(gtx.Ops)
-		return
-	}
-	for i := range st.doc.Sections {
-		if i < len(st.sectionClicks) && st.sectionClicks[i].Hovered() {
-			pointer.CursorPointer.Add(gtx.Ops)
-			return
-		}
-	}
-}
-
-func (ui *UI) layoutHelpModalHeader(th *material.Theme, gtx layout.Context, st *helpModalState, theme helpModalTheme) layout.Dimensions {
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
-				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							lbl := material.Body1(th, st.doc.Title)
-							lbl.Font.Typeface = ui.interfaceTypeface()
-							lbl.Font.Weight = font.Bold
-							lbl.TextSize = ui.scaleModalFontSize(12)
-							lbl.Color = theme.popup.Text
-							return lbl.Layout(gtx)
-						}),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							lbl := material.Caption(th, buildinfo.HelpVersionText())
-							lbl.Font.Typeface = ui.interfaceTypeface()
-							lbl.TextSize = ui.scaleModalFontSize(9)
-							lbl.Color = theme.popup.Muted
-							return lbl.Layout(gtx)
-						}),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							lbl := material.Caption(th, "Up/Down switches topics. F1 or Esc closes help.")
-							lbl.Font.Typeface = ui.interfaceTypeface()
-							lbl.TextSize = ui.scaleModalFontSize(9)
-							lbl.Color = theme.popup.Muted
-							return lbl.Layout(gtx)
-						}),
-					)
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return ui.layoutFlatCloseButton(gtx, &st.closeClick, false)
-				}),
-			)
-		}),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(5)}.Layout),
-		layout.Rigid(layoutDialogHorizontalDivider),
-	)
 }
 
 func (ui *UI) layoutHelpModalBody(th *material.Theme, gtx layout.Context, st *helpModalState, theme helpModalTheme) layout.Dimensions {
 	return layout.Flex{Axis: layout.Horizontal}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return fixedWidth(gtx, gtx.Dp(unit.Dp(146)), func(gtx layout.Context) layout.Dimensions {
-				return ui.layoutHelpSectionTabs(th, gtx, st, theme)
+			return kit.FixedWidth(gtx, gtx.Dp(unit.Dp(146)), func(gtx layout.Context) layout.Dimensions {
+				return ui.layoutHelpSectionTabs(th, gtx, st)
 			})
 		}),
 		layout.Rigid(layout.Spacer{Width: unit.Dp(14)}.Layout),
-		layout.Rigid(layoutDialogVerticalDivider),
+		layout.Rigid(kit.VerticalDivider),
 		layout.Rigid(layout.Spacer{Width: unit.Dp(14)}.Layout),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			return ui.layoutHelpSectionContent(th, gtx, st, theme)
@@ -663,91 +511,12 @@ func (ui *UI) layoutHelpModalBody(th *material.Theme, gtx layout.Context, st *he
 	)
 }
 
-func (ui *UI) layoutHelpSectionTabs(th *material.Theme, gtx layout.Context, st *helpModalState, theme helpModalTheme) layout.Dimensions {
-	if st == nil || len(st.doc.Sections) == 0 {
-		return layout.Dimensions{}
-	}
-	hoverKey := ""
-	for i := range st.doc.Sections {
-		if i < len(st.sectionClicks) && st.sectionClicks[i].Hovered() {
-			hoverKey = helpSectionKey(i)
-		}
-	}
-	st.tabAnim.setHover(hoverKey, gtx.Now)
-	pos, animPos := st.sectionPosition(gtx.Now)
-	specs := make([]slidingTabSpec, 0, len(st.doc.Sections))
-	animating := animPos
+func (ui *UI) layoutHelpSectionTabs(th *material.Theme, gtx layout.Context, st *helpModalState) layout.Dimensions {
+	options := make([]kit.Option, 0, len(st.doc.Sections))
 	for i, section := range st.doc.Sections {
-		activeFill, activeAnim := st.sectionFill(gtx.Now, i)
-		hoverFill, hoverAnim := st.tabAnim.hoverFill(gtx.Now, helpSectionKey(i))
-		pulseFill, pulseAnim := st.tabAnim.pulseFill(gtx.Now, helpSectionKey(i))
-		specs = append(specs, slidingTabSpec{
-			Label:      section.Title,
-			Click:      &st.sectionClicks[i],
-			ActiveFill: activeFill,
-			HoverFill:  hoverFill,
-			PulseFill:  pulseFill,
-		})
-		animating = animating || activeAnim || hoverAnim || pulseAnim
+		options = append(options, kit.Option{Key: helpSectionKey(i), Label: section.Title, Click: &st.sectionClicks[i]})
 	}
-	if animating {
-		gtx.Execute(op.InvalidateCmd{})
-	}
-	stripH := gtx.Dp(unit.Dp(30))
-	if stripH < 1 {
-		stripH = 1
-	}
-	sepH := gtx.Dp(unit.Dp(1))
-	if sepH < 1 {
-		sepH = 1
-	}
-	totalH := stripH*len(specs) + sepH*(len(specs)-1)
-	if totalH < stripH {
-		totalH = stripH
-	}
-
-	return fillBgExact(gtx, color.NRGBA{R: 24, G: 24, B: 24, A: 255}, func(gtx layout.Context) layout.Dimensions {
-		return fixedHeight(gtx, totalH, func(gtx layout.Context) layout.Dimensions {
-			w := gtx.Constraints.Max.X
-			if w < 1 {
-				w = 1
-			}
-			step := stripH + sepH
-			sliderY := int(float32(step) * pos)
-			maxSliderY := totalH - stripH
-			if maxSliderY < 0 {
-				maxSliderY = 0
-			}
-			if sliderY < 0 {
-				sliderY = 0
-			}
-			if sliderY > maxSliderY {
-				sliderY = maxSliderY
-			}
-			sliderRect := image.Rect(0, sliderY, w, sliderY+stripH)
-
-			innerClip := clip.Rect(image.Rect(0, 0, w, totalH)).Push(gtx.Ops)
-			paint.FillShape(gtx.Ops, color.NRGBA{R: 54, G: 54, B: 54, A: 255}, clip.Rect(sliderRect).Op())
-
-			children := make([]layout.FlexChild, 0, len(specs)*2)
-			for i, spec := range specs {
-				spec := spec
-				children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return ui.layoutHelpNavSegment(th, gtx, theme, spec.Label, spec.Click, spec.ActiveFill, spec.HoverFill, spec.PulseFill, stripH)
-				}))
-				if i < len(specs)-1 {
-					children = append(children, layout.Rigid(layoutSettingsNavSeparator))
-				}
-			}
-			dims := layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
-			innerClip.Pop()
-			return dims
-		})
-	})
-}
-
-func (ui *UI) layoutHelpNavSegment(th *material.Theme, gtx layout.Context, _ helpModalTheme, label string, c *widget.Clickable, activeFill, hoverFill, pulseFill float32, stripH int) layout.Dimensions {
-	return ui.layoutSettingsNavSliderSegment(th, gtx, c, label, activeFill, hoverFill, pulseFill, 0, stripH)
+	return ui.settingsStyle(th).Nav(gtx, &st.section, helpSectionKey(st.activeSection), false, options)
 }
 
 func (ui *UI) layoutHelpSectionContent(th *material.Theme, gtx layout.Context, st *helpModalState, theme helpModalTheme) layout.Dimensions {
@@ -939,7 +708,7 @@ func (ui *UI) measureHelpInlineToken(gtx layout.Context, th *material.Theme, tok
 	lbl.Font.Typeface = ui.interfaceTypeface()
 	lbl.Font.Weight = weight
 	lbl.TextSize = size
-	return measureLabelUnconstrained(gtx, lbl).Size
+	return kit.MeasureLabel(gtx, lbl).Size
 }
 
 func helpInlineCodeChipMode(text string) (table.Mode, bool) {
@@ -979,19 +748,19 @@ func (ui *UI) layoutHelpInlineCodeChip(th *material.Theme, gtx layout.Context, t
 		lbl.Font.Typeface = ui.interfaceTypeface()
 		lbl.Font.Weight = font.Bold
 		lbl.TextSize = size
-		contentH = measureLabelUnconstrained(gtx, lbl).Size.Y
+		contentH = kit.MeasureLabel(gtx, lbl).Size.Y
 	}
 	chipH := contentH + gtx.Dp(unit.Dp(4))
 	if min := gtx.Dp(unit.Dp(18)); chipH < min {
 		chipH = min
 	}
-	return fillFlatBox(
+	return kit.FillFlat(
 		gtx,
 		theme.chipBg,
 		theme.chipBorder,
 		func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Left: unit.Dp(6), Right: unit.Dp(6)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return fixedHeight(gtx, chipH, func(gtx layout.Context) layout.Dimensions {
+				return kit.FixedHeight(gtx, chipH, func(gtx layout.Context) layout.Dimensions {
 					if hasMode {
 						iconSize := image.Pt(int(float32(contentH)*16/11+0.5), contentH)
 						if iconSize.X < gtx.Dp(unit.Dp(16)) {
@@ -1020,7 +789,7 @@ func (ui *UI) layoutHelpInlineCodeChip(th *material.Theme, gtx layout.Context, t
 					lbl.Font.Weight = font.Bold
 					lbl.TextSize = size
 					lbl.Color = theme.chipText
-					return layoutVCenteredLabel(gtx, lbl)
+					return kit.CenteredLabel(gtx, lbl)
 				})
 			})
 		},

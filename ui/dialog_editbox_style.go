@@ -4,6 +4,7 @@
 package ui
 
 import (
+	"hexone/ui/kit"
 	"hexone/ui/platform"
 	"image"
 	"image/color"
@@ -20,7 +21,6 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
-	"gioui.org/op/paint"
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
@@ -36,74 +36,6 @@ var readEditorContextClipboardText = platform.ReadClipboardTextNow
 // to the wrong editor.
 type editorMenuEventTag struct {
 	_ byte
-}
-
-func layoutNeutralEditorBox(gtx layout.Context, focused, enabled bool, inner layout.Widget) layout.Dimensions {
-	bg := color.NRGBA{R: 34, G: 34, B: 34, A: 255}
-	border := color.NRGBA{R: 255, G: 255, B: 255, A: 18}
-	underline := color.NRGBA{R: 122, G: 114, B: 98, A: 185}
-	underlineH := 1
-	if focused && enabled {
-		bg = color.NRGBA{R: 48, G: 48, B: 48, A: 255}
-		border = color.NRGBA{R: 255, G: 255, B: 255, A: 46}
-		underline = color.NRGBA{R: 160, G: 148, B: 122, A: 230}
-		underlineH = 2
-	}
-	if !enabled {
-		bg = color.NRGBA{R: 24, G: 24, B: 24, A: 255}
-		border = color.NRGBA{R: 255, G: 255, B: 255, A: 10}
-		underline = color.NRGBA{R: 104, G: 98, B: 88, A: 132}
-		underlineH = 1
-	}
-
-	m := op.Record(gtx.Ops)
-	dims := layout.Inset{Left: unit.Dp(6), Right: unit.Dp(6), Top: unit.Dp(3), Bottom: unit.Dp(3)}.Layout(gtx, inner)
-	call := m.Stop()
-
-	rect := image.Rect(0, 0, dims.Size.X, dims.Size.Y)
-	rr := clip.UniformRRect(rect, 0)
-	paint.FillShape(gtx.Ops, bg, rr.Op(gtx.Ops))
-	paint.FillShape(gtx.Ops, border, clip.Stroke{Path: rr.Path(gtx.Ops), Width: 1}.Op())
-	if dims.Size.Y >= underlineH {
-		paint.FillShape(gtx.Ops, underline, clip.Rect(image.Rect(0, dims.Size.Y-underlineH, dims.Size.X, dims.Size.Y)).Op())
-	}
-
-	call.Add(gtx.Ops)
-	return dims
-}
-
-func layoutCompactNeutralEditorBox(gtx layout.Context, focused, enabled bool, inner layout.Widget) layout.Dimensions {
-	bg := color.NRGBA{R: 34, G: 34, B: 34, A: 255}
-	border := color.NRGBA{R: 255, G: 255, B: 255, A: 18}
-	underline := color.NRGBA{R: 122, G: 114, B: 98, A: 185}
-	underlineH := 1
-	if focused && enabled {
-		bg = color.NRGBA{R: 48, G: 48, B: 48, A: 255}
-		border = color.NRGBA{R: 255, G: 255, B: 255, A: 46}
-		underline = color.NRGBA{R: 160, G: 148, B: 122, A: 230}
-		underlineH = 2
-	}
-	if !enabled {
-		bg = color.NRGBA{R: 24, G: 24, B: 24, A: 255}
-		border = color.NRGBA{R: 255, G: 255, B: 255, A: 10}
-		underline = color.NRGBA{R: 104, G: 98, B: 88, A: 132}
-		underlineH = 1
-	}
-
-	m := op.Record(gtx.Ops)
-	dims := layout.Inset{Left: unit.Dp(4), Right: unit.Dp(4), Top: unit.Dp(1), Bottom: unit.Dp(1)}.Layout(gtx, inner)
-	call := m.Stop()
-
-	rect := image.Rect(0, 0, dims.Size.X, dims.Size.Y)
-	rr := clip.UniformRRect(rect, 0)
-	paint.FillShape(gtx.Ops, bg, rr.Op(gtx.Ops))
-	paint.FillShape(gtx.Ops, border, clip.Stroke{Path: rr.Path(gtx.Ops), Width: 1}.Op())
-	if dims.Size.Y >= underlineH {
-		paint.FillShape(gtx.Ops, underline, clip.Rect(image.Rect(0, dims.Size.Y-underlineH, dims.Size.X, dims.Size.Y)).Op())
-	}
-
-	call.Add(gtx.Ops)
-	return dims
 }
 
 func (ui *UI) editorMenuTag(id string) event.Tag {
@@ -132,7 +64,7 @@ func (ui *UI) closeEditorContextMenu() {
 	ui.editorMenuRect = image.Rectangle{}
 	ui.editorMenuOpenedAt = time.Time{}
 	ui.editorMenuHoverAction = ""
-	ui.editorMenuHoverAnim = segmentedAnimState{}
+	ui.editorMenuHoverAnim = kit.Anim{}
 	ui.editorMenuCanPaste = false
 	ui.editorMenuUseExplicitCaret = false
 }
@@ -261,7 +193,7 @@ func (ui *UI) registerEditorContextMenuClipboardTarget(gtx layout.Context) {
 	}
 }
 
-func (ui *UI) layoutEditorWithContextMenu(_ *material.Theme, gtx layout.Context, id string, ed *widget.Editor, enabled bool, host layout.Widget) layout.Dimensions {
+func (ui *UI) layoutEditorWithContextMenu(gtx layout.Context, id string, ed *widget.Editor, enabled bool, host layout.Widget) layout.Dimensions {
 	if ui == nil || id == "" || ed == nil || host == nil {
 		if host == nil {
 			return layout.Dimensions{}
@@ -285,7 +217,7 @@ func (ui *UI) layoutEditorWithContextMenu(_ *material.Theme, gtx layout.Context,
 			ui.editorMenuRect = image.Rectangle{}
 			ui.editorMenuOpenedAt = gtx.Now
 			ui.editorMenuHoverAction = ""
-			ui.editorMenuHoverAnim = segmentedAnimState{}
+			ui.editorMenuHoverAnim = kit.Anim{}
 			ui.editorMenuCanPaste = enabled && !ed.ReadOnly
 			ui.editorMenuUseExplicitCaret = gtx.Focused(ed)
 			if id == "viewer-file-edit" && ui.fileViewer != nil {
@@ -331,7 +263,7 @@ func (ui *UI) layoutEditorContextMenuOverlay(th *material.Theme, gtx layout.Cont
 	menuGtx := gtx
 	menuGtx.Constraints.Min = image.Point{}
 	m := op.Record(gtx.Ops)
-	alpha, slideY, animating := popupOpenProgress(gtx.Now, ui.editorMenuOpenedAt)
+	alpha, slideY, animating := kit.Opening(gtx.Now, ui.editorMenuOpenedAt)
 	if animating {
 		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(16 * time.Millisecond)})
 	}
@@ -367,9 +299,9 @@ func (ui *UI) layoutEditorContextMenu(th *material.Theme, gtx layout.Context, id
 		return layout.Dimensions{}
 	}
 	theme := ui.filePanePopupTheme()
-	copyHover, copyAnim := ui.editorMenuHoverAnim.hoverFill(gtx.Now, "copy")
-	pasteHover, pasteAnim := ui.editorMenuHoverAnim.hoverFill(gtx.Now, "paste")
-	wrapHover, wrapAnim := ui.editorMenuHoverAnim.hoverFill(gtx.Now, "word-wrap")
+	copyHover, copyAnim := ui.editorMenuHoverAnim.Hover(gtx.Now, "copy")
+	pasteHover, pasteAnim := ui.editorMenuHoverAnim.Hover(gtx.Now, "paste")
+	wrapHover, wrapAnim := ui.editorMenuHoverAnim.Hover(gtx.Now, "word-wrap")
 	if copyAnim || pasteAnim || wrapAnim {
 		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(16 * time.Millisecond)})
 	}
@@ -382,39 +314,39 @@ func (ui *UI) layoutEditorContextMenu(th *material.Theme, gtx layout.Context, id
 		lbl.Font.Typeface = ui.mainTypeface()
 		lbl.Font.Weight = font.Medium
 		lbl.TextSize = ui.functionBarTextSize()
-		if measured := measureLabelUnconstrained(gtx, lbl).Size.X + gtx.Dp(unit.Dp(20)); measured > menuWidth {
+		if measured := kit.MeasureLabel(gtx, lbl).Size.X + gtx.Dp(unit.Dp(20)); measured > menuWidth {
 			menuWidth = measured
 		}
 	}
-	return fixedWidth(gtx, menuWidth, func(gtx layout.Context) layout.Dimensions {
-		return fillRoundedClipBox(
+	return kit.FixedWidth(gtx, menuWidth, func(gtx layout.Context) layout.Dimensions {
+		return kit.FillRoundedClip(
 			gtx,
 			gtx.Dp(unit.Dp(filePaneOverlayCornerDp)),
-			scaleColorAlpha(theme.Bg, alpha),
-			scaleColorAlpha(theme.Border, alpha),
+			kit.Fade(theme.Bg, alpha),
+			kit.Fade(theme.Border, alpha),
 			func(gtx layout.Context) layout.Dimensions {
 				return layout.Inset{Top: unit.Dp(1), Bottom: unit.Dp(1)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					children := []layout.FlexChild{
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return fixedHeight(gtx, ui.editorContextMenuRowHeight(gtx), func(gtx layout.Context) layout.Dimensions {
+							return kit.FixedHeight(gtx, ui.editorContextMenuRowHeight(gtx), func(gtx layout.Context) layout.Dimensions {
 								return ui.layoutEditorContextMenuSegment(th, gtx, menuWidth, "Copy", copyHover, true, alpha)
 							})
 						}),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return fixedHeight(gtx, ui.fileContextMenuSeparatorHeight(gtx), func(gtx layout.Context) layout.Dimensions {
+							return kit.FixedHeight(gtx, ui.fileContextMenuSeparatorHeight(gtx), func(gtx layout.Context) layout.Dimensions {
 								return layout.Inset{Left: unit.Dp(6), Right: unit.Dp(6), Top: unit.Dp(3), Bottom: unit.Dp(3)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 									h := gtx.Dp(unit.Dp(1))
 									if h < 1 {
 										h = 1
 									}
-									return fillBgExact(gtx, scaleColorAlpha(theme.Divider, alpha), func(gtx layout.Context) layout.Dimensions {
+									return kit.Fill(gtx, kit.Fade(theme.Divider, alpha), func(gtx layout.Context) layout.Dimensions {
 										return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, h)}
 									})
 								})
 							})
 						}),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return fixedHeight(gtx, ui.editorContextMenuRowHeight(gtx), func(gtx layout.Context) layout.Dimensions {
+							return kit.FixedHeight(gtx, ui.editorContextMenuRowHeight(gtx), func(gtx layout.Context) layout.Dimensions {
 								return ui.layoutEditorContextMenuSegment(th, gtx, menuWidth, "Paste", pasteHover, pasteEnabled, alpha)
 							})
 						}),
@@ -422,17 +354,17 @@ func (ui *UI) layoutEditorContextMenu(th *material.Theme, gtx layout.Context, id
 					if viewerFileEdit {
 						children = append(children,
 							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								return fixedHeight(gtx, ui.fileContextMenuSeparatorHeight(gtx), func(gtx layout.Context) layout.Dimensions {
+								return kit.FixedHeight(gtx, ui.fileContextMenuSeparatorHeight(gtx), func(gtx layout.Context) layout.Dimensions {
 									return layout.Inset{Left: unit.Dp(6), Right: unit.Dp(6), Top: unit.Dp(3), Bottom: unit.Dp(3)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 										h := max(1, gtx.Dp(unit.Dp(1)))
-										return fillBgExact(gtx, scaleColorAlpha(theme.Divider, alpha), func(gtx layout.Context) layout.Dimensions {
+										return kit.Fill(gtx, kit.Fade(theme.Divider, alpha), func(gtx layout.Context) layout.Dimensions {
 											return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, h)}
 										})
 									})
 								})
 							}),
 							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								return fixedHeight(gtx, ui.editorContextMenuRowHeight(gtx), func(gtx layout.Context) layout.Dimensions {
+								return kit.FixedHeight(gtx, ui.editorContextMenuRowHeight(gtx), func(gtx layout.Context) layout.Dimensions {
 									return ui.layoutEditorContextMenuSegment(th, gtx, menuWidth, wrapLabel, wrapHover, true, alpha)
 								})
 							}),
@@ -447,17 +379,17 @@ func (ui *UI) layoutEditorContextMenu(th *material.Theme, gtx layout.Context, id
 
 func (ui *UI) layoutEditorContextMenuSegment(th *material.Theme, gtx layout.Context, menuWidth int, label string, hoverFill float32, enabled bool, alpha float32) layout.Dimensions {
 	theme := ui.filePanePopupTheme()
-	return fixedWidth(gtx, menuWidth, func(gtx layout.Context) layout.Dimensions {
+	return kit.FixedWidth(gtx, menuWidth, func(gtx layout.Context) layout.Dimensions {
 		bg := color.NRGBA{}
-		fg := scaleColorAlpha(theme.Text, alpha)
+		fg := kit.Fade(theme.Text, alpha)
 		hoverT := smoothstep01(clamp01(hoverFill))
 		if !enabled {
-			fg = scaleColorAlpha(theme.DisabledText, alpha)
+			fg = kit.Fade(theme.DisabledText, alpha)
 		} else if hoverT > 0 {
-			bg = scaleColorAlpha(theme.HoverBg, alpha*hoverT)
-			fg = scaleColorAlpha(mixNRGBA(theme.Text, theme.HoverText, hoverT), alpha)
+			bg = kit.Fade(theme.HoverBg, alpha*hoverT)
+			fg = kit.Fade(kit.Mix(theme.Text, theme.HoverText, hoverT), alpha)
 		}
-		return fillBgExact(gtx, bg, func(gtx layout.Context) layout.Dimensions {
+		return kit.Fill(gtx, bg, func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Left: unit.Dp(7), Right: unit.Dp(6), Top: unit.Dp(4), Bottom: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					gtx.Constraints.Min.X = gtx.Constraints.Max.X

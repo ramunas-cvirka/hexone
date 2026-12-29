@@ -6,6 +6,7 @@
 package ui
 
 import (
+	"hexone/ui/kit"
 	"image"
 	"image/png"
 	"os"
@@ -230,7 +231,7 @@ func TestHeadlessSettingsStatusBarPreviewHidesTheStripWhenTheBarIsOff(t *testing
 		Constraints: layout.Constraints{Max: image.Pt(width, height)},
 		Now:         time.Now(),
 	}
-	stripH := measureLabelUnconstrained(mgtx, probe).Size.Y + 2*mgtx.Dp(unit.Dp(4))
+	stripH := kit.MeasureLabel(mgtx, probe).Size.Y + 2*mgtx.Dp(unit.Dp(4))
 	const frameBottom, scrollbarH = 154, 8
 	bodyTop, bodyBottom := frameBottom-stripH, frameBottom-scrollbarH-1
 	countOffBg := func(img *image.RGBA) int {

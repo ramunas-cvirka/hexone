@@ -5,6 +5,8 @@ package ui
 
 import (
 	"hexone/fm"
+	"hexone/ui/highlight"
+	"hexone/ui/kit"
 	"image/color"
 	"strings"
 )
@@ -67,7 +69,7 @@ func fileViewerThemeFromConfig(cfg *fm.Config) fileViewerTheme {
 	ui := &UI{fmCfg: cfg}
 	popup := ui.filePanePopupTheme()
 
-	baseBg := mixNRGBA(palette.PaneBg, palette.CurrentDirBg, 0.12)
+	baseBg := kit.Mix(palette.PaneBg, palette.CurrentDirBg, 0.12)
 	baseBg.A = 0xFF
 	if cfg != nil {
 		if c, ok := fm.ParseHexColor(strings.TrimSpace(cfg.Viewer.Background)); ok {
@@ -90,10 +92,10 @@ func fileViewerThemeFromConfig(cfg *fm.Config) fileViewerTheme {
 	}
 	selectionBase.A = 0xFF
 
-	backdrop := mixNRGBA(baseBg, color.NRGBA{A: 0xFF}, 0.46)
+	backdrop := kit.Mix(baseBg, color.NRGBA{A: 0xFF}, 0.46)
 	backdrop.A = 252
 
-	headerBg := mixNRGBA(baseBg, popup.Bg, 0.26)
+	headerBg := kit.Mix(baseBg, popup.Bg, 0.26)
 	headerBg.A = 0xFF
 
 	panelBorder := filePaneActiveBorderColor(baseBg)
@@ -102,23 +104,29 @@ func fileViewerThemeFromConfig(cfg *fm.Config) fileViewerTheme {
 	headerText := bestContrastColor(headerBg, baseText, popup.Text, palette.CurrentDirFg, palette.SelectedFg)
 	headerText.A = 0xFF
 
-	muted := mixNRGBA(baseText, baseBg, 0.38)
-	muted.A = 226
-	hint := mixNRGBA(baseText, baseBg, 0.52)
-	hint.A = 218
+	muted := kit.Quiet(baseText, baseBg, 0.38)
+	hint := kit.Quiet(baseText, baseBg, 0.52)
 
 	errorText := bestContrastColor(baseBg, color.NRGBA{R: 255, G: 186, B: 186, A: 255}, headerText)
-	errorText = mixNRGBA(errorText, color.NRGBA{R: 255, G: 164, B: 164, A: 255}, 0.28)
+	errorText = kit.Mix(errorText, color.NRGBA{R: 255, G: 164, B: 164, A: 255}, 0.28)
 	errorText.A = 0xFF
+	onLight := kit.Luminance(baseBg) > kit.Luminance(baseText)
+	if onLight {
+		errorText = kit.Readable(color.NRGBA{R: 214, G: 58, B: 58, A: 255}, baseBg, 5)
+	}
 
-	statusAccent := mixNRGBA(headerText, palette.CurrentDirFg, 0.18)
+	statusAccent := kit.Mix(headerText, palette.CurrentDirFg, 0.18)
 	statusAccent.A = 0xFF
-	statusWarn := mixNRGBA(bestContrastColor(baseBg, headerText, baseText), color.NRGBA{R: 255, G: 208, B: 136, A: 255}, 0.34)
+	statusWarn := kit.Mix(bestContrastColor(baseBg, headerText, baseText), color.NRGBA{R: 255, G: 208, B: 136, A: 255}, 0.34)
 	statusWarn.A = 0xFF
-	statusError := mixNRGBA(errorText, color.NRGBA{R: 255, G: 170, B: 170, A: 255}, 0.18)
+	statusError := kit.Mix(errorText, color.NRGBA{R: 255, G: 170, B: 170, A: 255}, 0.18)
 	statusError.A = 0xFF
+	if onLight {
+		statusWarn = kit.Readable(color.NRGBA{R: 196, G: 120, B: 20, A: 255}, baseBg, 5)
+		statusError = errorText
+	}
 
-	divider := mixNRGBA(headerText, baseBg, 0.8)
+	divider := kit.Mix(headerText, baseBg, 0.8)
 	divider.A = 36
 
 	selectionText := bestContrastColor(selectionBase, popup.ActiveText, popup.HoverText, baseText)
@@ -141,28 +149,27 @@ func fileViewerThemeFromConfig(cfg *fm.Config) fileViewerTheme {
 	}
 	scrollTrack, scrollTrackHover, scrollThumb, scrollThumbHover, scrollThumbDrag := filePaneScrollbarColors(baseBg, baseText, headerText, popup.HoverText, selectionText, scrollThumbOverride, scrollTrackOverride)
 
-	tooltipBg := mixNRGBA(baseBg, popup.Bg, 0.44)
-	tooltipBg.A = 246
-	tooltipBorder := mixNRGBA(panelBorder, popup.Border, 0.56)
+	tooltipBg := kit.Mix(baseBg, popup.Bg, 0.44)
+	tooltipBg.A = 255
+	tooltipBorder := kit.Mix(panelBorder, popup.Border, 0.56)
 	tooltipBorder.A = 88
 	tooltipText := bestContrastColor(tooltipBg, headerText, popup.Text, baseText)
 	tooltipText.A = 0xFF
 
 	separatorBase := bestContrastColor(baseBg, baseText, headerText, palette.CurrentDirFg, popup.HoverText)
-	separator := mixNRGBA(separatorBase, baseBg, 0.48)
+	separator := kit.Mix(separatorBase, baseBg, 0.48)
 	separator.A = 176
-	offsetText := mixNRGBA(headerText, baseBg, 0.40)
-	offsetText.A = 0xFF
+	offsetText := kit.Quiet(headerText, baseBg, 0.40)
 	hexText := baseText
-	asciiText := mixNRGBA(baseText, palette.CurrentDirFg, 0.22)
+	asciiText := kit.Mix(baseText, palette.CurrentDirFg, 0.22)
 	asciiText.A = 0xFF
 	modifiedText := color.NRGBA{R: 255, G: 158, B: 170, A: 255}
 	modifiedTextDark := color.NRGBA{R: 160, G: 24, B: 48, A: 255}
-	if contrastScore(baseBg, modifiedTextDark) > contrastScore(baseBg, modifiedText) {
+	if kit.Contrast(baseBg, modifiedTextDark) > kit.Contrast(baseBg, modifiedText) {
 		modifiedText = modifiedTextDark
 	}
 	modifiedText.A = 0xFF
-	editCursorBg := mixNRGBA(baseBg, color.NRGBA{R: 92, G: 214, B: 255, A: 255}, 0.18)
+	editCursorBg := kit.Mix(baseBg, color.NRGBA{R: 92, G: 214, B: 255, A: 255}, 0.18)
 	editCursorBg.A = 0xFF
 	if cfg != nil {
 		if c, ok := fm.ParseHexColor(strings.TrimSpace(cfg.Viewer.HexOffsetText)); ok {
@@ -176,39 +183,37 @@ func fileViewerThemeFromConfig(cfg *fm.Config) fileViewerTheme {
 		}
 	}
 
-	commandBg := mixNRGBA(baseBg, palette.CurrentDirBg, 0.32)
+	commandBg := kit.Mix(baseBg, palette.CurrentDirBg, 0.32)
 	commandBg.A = 0xFF
-	commandBgHover := mixNRGBA(commandBg, palette.HoverBg, 0.42)
+	commandBgHover := kit.Mix(commandBg, palette.HoverBg, 0.42)
 	commandBgHover.A = 0xFF
-	commandBorder := mixNRGBA(panelBorder, palette.CurrentDirFg, 0.26)
+	commandBorder := kit.Mix(panelBorder, palette.CurrentDirFg, 0.26)
 	commandBorder.A = 132
-	commandBorderHover := mixNRGBA(commandBorder, popup.HoverText, 0.32)
+	commandBorderHover := kit.Mix(commandBorder, popup.HoverText, 0.32)
 	commandBorderHover.A = 168
 	commandText := bestContrastColor(commandBg, baseText, palette.CurrentDirFg, popup.Text)
 	commandText.A = 0xFF
-	commandStaticText := mixNRGBA(commandText, popup.ActiveText, 0.34)
-	if contrastScore(commandBg, commandStaticText) < contrastScore(commandBg, commandText) {
+	commandStaticText := kit.Mix(commandText, popup.ActiveText, 0.34)
+	if kit.Contrast(commandBg, commandStaticText) < kit.Contrast(commandBg, commandText) {
 		commandStaticText = bestContrastColor(commandBg, popup.ActiveText, popup.HoverText, commandText)
 	}
 	commandStaticText.A = 0xFF
-	commandHint := mixNRGBA(commandText, commandBg, 0.40)
-	commandHint.A = 0xFF
+	commandHint := kit.Quiet(commandText, commandBg, 0.40)
 
-	historyBg := mixNRGBA(baseBg, popup.Bg, 0.34)
+	historyBg := kit.Mix(baseBg, popup.Bg, 0.34)
 	historyBg.A = 0xFF
 	historyText := bestContrastColor(historyBg, baseText, popup.Text, headerText)
 	historyText.A = 0xFF
-	historyBorder := mixNRGBA(historyText, historyBg, 0.74)
+	historyBorder := kit.Mix(historyText, historyBg, 0.74)
 	historyBorder.A = 78
-	historyMuted := mixNRGBA(historyText, historyBg, 0.44)
-	historyMuted.A = 0xFF
-	historyChipBg := mixNRGBA(historyBg, historyText, 0.08)
+	historyMuted := kit.Quiet(historyText, historyBg, 0.44)
+	historyChipBg := kit.Mix(historyBg, historyText, 0.08)
 	historyChipBg.A = 0xFF
-	historyChipBgHover := mixNRGBA(historyChipBg, historyText, 0.09)
+	historyChipBgHover := kit.Mix(historyChipBg, historyText, 0.09)
 	historyChipBgHover.A = 0xFF
-	historyChipBorder := mixNRGBA(historyText, historyChipBg, 0.70)
+	historyChipBorder := kit.Mix(historyText, historyChipBg, 0.70)
 	historyChipBorder.A = 86
-	historyChipBorderH := mixNRGBA(historyText, historyChipBgHover, 0.54)
+	historyChipBorderH := kit.Mix(historyText, historyChipBgHover, 0.54)
 	historyChipBorderH.A = 122
 	historyChipText := bestContrastColor(historyChipBg, commandText, historyText, popup.Text)
 	historyChipText.A = 0xFF
@@ -286,11 +291,11 @@ func viewerSelectionFill(bg, textColor, base color.NRGBA, alpha uint8, minBGCont
 		const searchSteps = 20
 		for step := 0; step <= searchSteps; step++ {
 			distance := float32(step) / searchSteps
-			candidate := mixNRGBA(base, target, distance)
+			candidate := kit.Mix(base, target, distance)
 			candidate.A = alpha
-			rendered := compositeNRGBAOverOpaque(bg, candidate)
-			bgContrast := contrastScore(bg, rendered)
-			textContrast := contrastScore(rendered, textColor)
+			rendered := kit.Over(bg, candidate)
+			bgContrast := kit.Contrast(bg, rendered)
+			textContrast := kit.Contrast(rendered, textColor)
 			balance := min(bgContrast/minBGContrast, textContrast/minTextContrast)
 			if balance > bestBalance {
 				fallback = candidate
@@ -309,23 +314,13 @@ func viewerSelectionFill(bg, textColor, base color.NRGBA, alpha uint8, minBGCont
 	return fallback
 }
 
-func compositeNRGBAOverOpaque(bg, overlay color.NRGBA) color.NRGBA {
-	a := uint32(overlay.A)
-	inv := uint32(0xFF) - a
-	blend := func(back, front uint8) uint8 {
-		return uint8((uint32(front)*a + uint32(back)*inv + 127) / 255)
-	}
-	return color.NRGBA{
-		R: blend(bg.R, overlay.R),
-		G: blend(bg.G, overlay.G),
-		B: blend(bg.B, overlay.B),
-		A: 0xFF,
-	}
-}
-
 func (ui *UI) fileViewerTheme() fileViewerTheme {
 	if ui == nil {
 		return fileViewerThemeFromConfig(nil)
 	}
 	return fileViewerThemeFromConfig(ui.fmCfg)
+}
+
+func (theme fileViewerTheme) syntaxColors() highlight.Colors {
+	return highlight.Colors{Background: theme.PanelBg, Text: theme.Text, Muted: theme.Muted, Error: theme.Error}
 }

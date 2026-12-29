@@ -5,8 +5,11 @@ package ui
 
 import (
 	resources "hexone"
+	"hexone/appdata"
 	"hexone/fm"
-	"hexone/protocols"
+	"hexone/ui/analyzer"
+	"hexone/ui/httpview"
+	"hexone/ui/kit"
 	"image"
 	"image/color"
 	"os"
@@ -25,21 +28,14 @@ import (
 	"gioui.org/widget/material"
 )
 
-var (
-	txtColor  = color.NRGBA{R: 210, G: 210, B: 210, A: 255}
-	hintColor = color.NRGBA{R: 140, G: 140, B: 140, A: 255}
-)
-
 const (
 	repeatStartDelay = 180 * time.Millisecond
 	repeatSlow       = 80 * time.Millisecond
 	repeatFast       = 25 * time.Millisecond
 	repeatAccelAfter = 120 * time.Millisecond
-	defaultUIFontSp  = unit.Sp(14)
+	defaultUIFontSp  = kit.DefaultTextSize
 	modalFontScale   = 15.0 / 14.0
-	toolbarAnimDur   = 260 * time.Millisecond
-	toolbarHoverDur  = 120 * time.Millisecond
-	toolbarClickDur  = 140 * time.Millisecond
+	toolbarAnimDur   = kit.SlideDuration
 )
 
 type KeyRepeat struct {
@@ -66,41 +62,6 @@ type FieldSpan struct {
 	Value     string
 	Meaning   string
 	Color     color.NRGBA
-}
-
-type tab2State struct {
-	hexEd       widget.Editor
-	protoChoice widget.Enum // "gt06" | "teltonika_tcp"
-	typeface    font.Typeface
-
-	spec *protocols.Spec
-	reg  *protocols.DefaultHookRegistry
-
-	lastHexText string
-	lastProto   string
-	lastBytes   []byte
-	lastRes     protocols.Result
-	lastErr     string
-
-	// selection/hover are by *span*, not by row2 piece.
-	selectedSpanKey string // "start:end"
-	selectedHint    *protocols.Span
-	hoverSpanKey    string // "start:end"
-	hoverSpan       *protocols.Span
-	hoverFromBytes  bool
-
-	protoDropOpen     bool
-	protoDropOpenedAt time.Time
-
-	hoverRowID    string
-	selectedRowID string
-
-	scrollList widget.List
-	clicks     map[string]*widget.Clickable
-
-	selectPressHeld map[string]bool
-
-	hintCopyPulseAt time.Time
 }
 
 // Gio event tags must not be zero-sized. Distinct zero-sized fields can share
@@ -134,16 +95,12 @@ type UI struct {
 	rep            KeyRepeat
 	held           map[string]bool // key glyph -> isDown
 
-	tab2State *tab2State
-	httpState *httpClientState
+	analyzer *analyzer.View
+	httpView *httpview.View
 
 	toolbarPrevTab               string
 	toolbarAnimAt                time.Time
-	toolbarHoverKey              string
-	toolbarHoverPrev             string
-	toolbarHoverAt               time.Time
-	toolbarPulseKey              string
-	toolbarPulseAt               time.Time
+	toolbar                      kit.Anim
 	functionBarClicks            [10]widget.Clickable
 	functionBarHidden            bool
 	functionBarViewerShown       bool
@@ -153,7 +110,7 @@ type UI struct {
 	customCommandMenuRect        image.Rectangle
 	customCommandMenuOpenedAt    time.Time
 	customCommandMenuHoverID     string
-	customCommandMenuHoverAnim   segmentedAnimState
+	customCommandMenuHoverAnim   kit.Anim
 	customCommandMenuSelected    int
 	customCommandMenuClicks      []widget.Clickable
 	customCommandMenuGlobalTag   uiEventTag
@@ -163,7 +120,7 @@ type UI struct {
 	functionBarToolsRect         image.Rectangle
 	functionBarToolsOpenedAt     time.Time
 	functionBarToolsHoverID      string
-	functionBarToolsHoverAnim    segmentedAnimState
+	functionBarToolsHoverAnim    kit.Anim
 	functionBarToolsSelected     int
 	functionBarToolClicks        []widget.Clickable
 	functionBarPopupGlobalTag    uiEventTag
@@ -202,7 +159,7 @@ type UI struct {
 	terminalSnippetRemoveClicks  []widget.Clickable
 	terminalSnippetMenuSelected  int
 	terminalSnippetMenuHoverID   string
-	terminalSnippetMenuHoverAnim segmentedAnimState
+	terminalSnippetMenuHoverAnim kit.Anim
 	terminalSnippetList          layout.List
 	terminalSnippetMenuTag       uiEventTag
 	terminalSnippetMenuBodyTag   uiEventTag
@@ -231,7 +188,7 @@ type UI struct {
 	editorMenuRect               image.Rectangle
 	editorMenuOpenedAt           time.Time
 	editorMenuHoverAction        string
-	editorMenuHoverAnim          segmentedAnimState
+	editorMenuHoverAnim          kit.Anim
 	editorMenuTags               map[string]*editorMenuEventTag
 	editorMenuCanPaste           bool
 	editorMenuUseExplicitCaret   bool
@@ -240,8 +197,6 @@ type UI struct {
 	editorMenuClipboardPendingAt time.Time
 	editorMenuClipboardTag       uiEventTag
 	editorMenuGlobalPointerTag   uiEventTag
-
-	protoDropGlobalPointerTag uiEventTag
 }
 
 func NewUI(cfg *fm.Config) *UI {
@@ -251,7 +206,7 @@ func NewUI(cfg *fm.Config) *UI {
 	ui := &UI{
 		fmCfg:                      cfg,
 		configPath:                 resolveUIConfigPath(),
-		httpCollectionsPath:        resolveHTTPCollectionsPath(),
+		httpCollectionsPath:        appdata.HTTPCollectionsPath(),
 		typeface:                   font.Typeface(cfg.General.Typeface),
 		textSize:                   fontSizeFromConfig(cfg),
 		runtimeTerminalShell:       fm.NormalizeViewerShell(cfg.Viewer.Shell),
@@ -272,7 +227,7 @@ func NewUI(cfg *fm.Config) *UI {
 	ui.LeftInfo = "0 bytes"
 	ui.held = make(map[string]bool, 16)
 
-	ui.ensureTab2Loaded(resources.ProtocolsYAML())
+	ui.analyzer = analyzer.New(resources.ProtocolsYAML())
 	ui.fileKeys = newFileKeyMap(ui.fmCfg)
 
 	cwd, err := os.Getwd()
@@ -397,13 +352,6 @@ func fontSizeFromConfig(cfg *fm.Config) unit.Sp {
 	return normalizeUIFontSize(unit.Sp(cfg.General.FontSizeSp))
 }
 
-func themeFontSize(th *material.Theme) unit.Sp {
-	if th == nil {
-		return defaultUIFontSp
-	}
-	return normalizeUIFontSize(th.TextSize)
-}
-
 func scaleFontSize(base, size unit.Sp) unit.Sp {
 	base = normalizeUIFontSize(base)
 	size = normalizeUIFontSize(size)
@@ -415,7 +363,15 @@ func scaleFontSize(base, size unit.Sp) unit.Sp {
 }
 
 func scaleThemeFontSize(th *material.Theme, size unit.Sp) unit.Sp {
-	return scaleFontSize(themeFontSize(th), size)
+	return kit.ThemeSp(th, size)
+}
+
+// toolHost is what the tools with a package of their own get from here.
+func (ui *UI) toolHost() kit.Host {
+	return kit.Host{
+		Face: ui.mainTypeface(), Popup: ui.filePanePopupTheme(), Editor: ui.layoutEditorWithContextMenu,
+		Strip: ui.layoutToolStrip, StripHeight: ui.tabStripHeight,
+	}
 }
 
 func scaleConfigFontSize(cfg *fm.Config, size unit.Sp) unit.Sp {
@@ -451,19 +407,13 @@ func clamp01(v float32) float32 {
 	return v
 }
 
+func float32Abs(v float32) float32 {
+	return max(v, -v)
+}
+
 func smoothstep01(t float32) float32 {
 	t = clamp01(t)
 	return t * t * (3 - 2*t)
-}
-
-func mixNRGBA(a, b color.NRGBA, t float32) color.NRGBA {
-	t = clamp01(t)
-	return color.NRGBA{
-		R: uint8(float32(a.R) + (float32(b.R)-float32(a.R))*t),
-		G: uint8(float32(a.G) + (float32(b.G)-float32(a.G))*t),
-		B: uint8(float32(a.B) + (float32(b.B)-float32(a.B))*t),
-		A: uint8(float32(a.A) + (float32(b.A)-float32(a.A))*t),
-	}
 }
 
 func (ui *UI) setActiveTab(key string, now time.Time) {
@@ -474,16 +424,6 @@ func (ui *UI) setActiveTab(key string, now time.Time) {
 	ui.toolbarPrevTab = ui.Tabs.Value
 	ui.toolbarAnimAt = now
 	ui.Tabs.Value = key
-}
-
-func fixedHeight(gtx layout.Context, h int, w layout.Widget) layout.Dimensions {
-	if h < 1 {
-		h = 1
-	}
-	gtx2 := gtx
-	gtx2.Constraints.Min.Y = h
-	gtx2.Constraints.Max.Y = h
-	return w(gtx2)
 }
 
 func layoutClippedToDimensions(gtx layout.Context, w layout.Widget) layout.Dimensions {
@@ -503,70 +443,8 @@ func layoutClippedToDimensions(gtx layout.Context, w layout.Widget) layout.Dimen
 	return dims
 }
 
-func (ui *UI) setToolbarHover(key string, now time.Time) {
-	if ui == nil {
-		return
-	}
-	if key == ui.toolbarHoverKey {
-		return
-	}
-	ui.toolbarHoverPrev = ui.toolbarHoverKey
-	ui.toolbarHoverKey = key
-	ui.toolbarHoverAt = now
-}
-
-func (ui *UI) toolbarHoverLevel(now time.Time, key string) (float32, bool) {
-	if ui == nil || key == "" {
-		return 0, false
-	}
-	if ui.toolbarHoverAt.IsZero() || ui.toolbarHoverPrev == ui.toolbarHoverKey {
-		if ui.toolbarHoverKey == key {
-			return 1, false
-		}
-		return 0, false
-	}
-	elapsed := now.Sub(ui.toolbarHoverAt)
-	if elapsed >= toolbarHoverDur {
-		ui.toolbarHoverPrev = ""
-		ui.toolbarHoverAt = time.Time{}
-		if ui.toolbarHoverKey == key {
-			return 1, false
-		}
-		return 0, false
-	}
-	t := clamp01(float32(elapsed) / float32(toolbarHoverDur))
-	if key == ui.toolbarHoverKey {
-		return t, true
-	}
-	if key == ui.toolbarHoverPrev {
-		return 1 - t, true
-	}
-	return 0, true
-}
-
-func (ui *UI) setToolbarPulse(key string, now time.Time) {
-	if ui == nil || key == "" {
-		return
-	}
-	ui.toolbarPulseKey = key
-	ui.toolbarPulseAt = now
-}
-
-func (ui *UI) toolbarPulseLevel(now time.Time, key string) (float32, bool) {
-	if ui == nil || key == "" || ui.toolbarPulseKey != key || ui.toolbarPulseAt.IsZero() {
-		return 0, false
-	}
-	elapsed := now.Sub(ui.toolbarPulseAt)
-	if elapsed >= toolbarClickDur {
-		ui.toolbarPulseKey = ""
-		ui.toolbarPulseAt = time.Time{}
-		return 0, false
-	}
-	t := clamp01(float32(elapsed) / float32(toolbarClickDur))
-	return 1 - t, true
-}
-
 func (ui *UI) syncThemeRuntime(th *material.Theme) {
+	ui.syncTheme()
 	if th == nil {
 		return
 	}
@@ -601,7 +479,7 @@ func (ui *UI) Layout(th *material.Theme, gtx layout.Context) layout.Dimensions {
 	ui.handleMultiRenamePreLayoutInput(gtx)
 
 	r := image.Rectangle{Max: gtx.Constraints.Max}
-	paint.FillShape(gtx.Ops, color.NRGBA{R: 32, G: 32, B: 32, A: 255}, clip.Rect(r).Op())
+	paint.FillShape(gtx.Ops, kit.Colors().Window, clip.Rect(r).Op())
 
 	ui.handleEditorChanges()
 
@@ -629,11 +507,11 @@ func (ui *UI) Layout(th *material.Theme, gtx layout.Context) layout.Dimensions {
 					case "tab2":
 						ui.closeFileViewer()
 						ui.resetKeys()
-						return ui.layoutTab2(th, gtx)
+						return ui.analyzer.Layout(th, gtx, ui.toolHost())
 					case "tab3":
 						ui.closeFileViewer()
 						ui.resetKeys()
-						return ui.layoutTab3(th, gtx)
+						return ui.httpTool().Layout(th, gtx, ui.toolHost())
 					default:
 						ui.wantFocusTable = true
 						return ui.layoutTab1(th, gtx)
@@ -685,16 +563,12 @@ func (ui *UI) Layout(th *material.Theme, gtx layout.Context) layout.Dimensions {
 			return ui.layoutEditorContextMenuOverlay(th, gtx)
 		}),
 	)
-	ui.handleProtocolDropdownOutsideClick(gtx)
 	ui.registerEditorContextMenuGlobalPointer(gtx)
 	ui.registerEditorContextMenuClipboardTarget(gtx)
 	ui.registerTerminalClipboardTarget(gtx)
 	ui.registerTerminalOutsidePointerFocus(gtx)
-	if ui != nil && ui.Tabs.Value == "tab2" && ui.tab2State != nil && ui.tab2State.protoDropOpen {
-		defer clip.Rect(image.Rectangle{Max: gtx.Constraints.Max}).Push(gtx.Ops).Pop()
-		pass := pointer.PassOp{}.Push(gtx.Ops)
-		event.Op(gtx.Ops, &ui.protoDropGlobalPointerTag)
-		pass.Pop()
+	if ui.Tabs.Value == "tab2" && ui.analyzer != nil {
+		ui.analyzer.CloseMenuOnPress(gtx)
 	}
 	ui.consumeUnusedFunctionKeys(gtx)
 	return dims
@@ -739,7 +613,7 @@ func (ui *UI) handleEditorContextMenuGlobalPresses(gtx layout.Context) {
 			hover := ui.editorContextMenuActionAt(gtx, pos)
 			if hover != ui.editorMenuHoverAction {
 				ui.editorMenuHoverAction = hover
-				ui.editorMenuHoverAnim.setHover(hover, gtx.Now)
+				ui.editorMenuHoverAnim.SetHover(hover, gtx.Now)
 				gtx.Execute(op.InvalidateCmd{})
 			}
 		case pointer.Press:
@@ -791,53 +665,6 @@ func (ui *UI) handleEditorContextMenuGlobalPresses(gtx layout.Context) {
 	}
 }
 
-func (ui *UI) handleProtocolDropdownOutsideClick(gtx layout.Context) {
-	if ui == nil || ui.Tabs.Value != "tab2" || ui.tab2State == nil || !ui.tab2State.protoDropOpen {
-		return
-	}
-	st := ui.tab2State
-	closed := false
-	for {
-		ev, ok := gtx.Event(pointer.Filter{
-			Target: &ui.protoDropGlobalPointerTag,
-			Kinds:  pointer.Press,
-		})
-		if !ok {
-			break
-		}
-		pe, ok := ev.(pointer.Event)
-		if !ok || pe.Kind != pointer.Press {
-			continue
-		}
-		if !pe.Buttons.Contain(pointer.ButtonPrimary) {
-			continue
-		}
-
-		// Keep dropdown open while user clicks dropdown controls;
-		// local handlers in tab2 own those interactions.
-		if st.click("proto:btn").Hovered() {
-			continue
-		}
-		overOption := false
-		for _, opt := range protocolOptions(st) {
-			if st.click("proto:" + opt.Name).Hovered() {
-				overOption = true
-				break
-			}
-		}
-		if overOption {
-			continue
-		}
-
-		st.protoDropOpen = false
-		st.protoDropOpenedAt = time.Time{}
-		closed = true
-	}
-	if closed {
-		gtx.Execute(op.InvalidateCmd{})
-	}
-}
-
 func (ui *UI) handleGlobalEscapeToFileManager(gtx layout.Context) {
 	if ui == nil || ui.helpModal != nil || ui.settingsModal != nil || ui.sshModal != nil {
 		return
@@ -874,9 +701,8 @@ func (ui *UI) handleGlobalEscapeToFileManager(gtx layout.Context) {
 		if ui.Tabs.Value == "tab0" {
 			continue
 		}
-		if ui.Tabs.Value == "tab2" && ui.tab2State != nil && ui.tab2State.protoDropOpen {
-			ui.tab2State.protoDropOpen = false
-			ui.tab2State.protoDropOpenedAt = time.Time{}
+		if ui.Tabs.Value == "tab2" && ui.analyzer != nil && ui.analyzer.MenuOpen() {
+			ui.analyzer.CloseMenu()
 			closedProtoDropdown = true
 			continue
 		}

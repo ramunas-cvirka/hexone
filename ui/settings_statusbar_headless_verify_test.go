@@ -6,6 +6,7 @@
 package ui
 
 import (
+	"hexone/ui/kit"
 	"image"
 	"image/color"
 	"image/png"
@@ -224,7 +225,7 @@ func TestHeadlessSettingsStatusBarPreviewAnchors(t *testing.T) {
 		Constraints: layout.Constraints{Max: image.Pt(statusBarPreviewVerifyWidth, statusBarPreviewVerifyHeight)},
 		Now:         time.Now(),
 	}
-	stripH := measureLabelUnconstrained(mgtx, probe).Size.Y + 2*mgtx.Dp(unit.Dp(4))
+	stripH := kit.MeasureLabel(mgtx, probe).Size.Y + 2*mgtx.Dp(unit.Dp(4))
 
 	x0, x1 := 0, statusBarPreviewVerifyWidth
 	stripTop := frameBottom - stripH

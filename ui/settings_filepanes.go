@@ -4,6 +4,8 @@
 package ui
 
 import (
+	"hexone/shells"
+	"hexone/ui/kit"
 	"image"
 	"image/color"
 	"slices"
@@ -108,8 +110,8 @@ func (st *settingsModalState) stepPaneChars(focus settingsKeyboardFocus, step in
 	return true
 }
 
-func settingsPanePermissionOptions() []terminalShellOption {
-	return []terminalShellOption{
+func settingsPanePermissionOptions() []shells.Option {
+	return []shells.Option{
 		{Key: "off", Label: "Off"},
 		{Key: "auto", Label: "Auto"},
 		{Key: "symbolic", Label: "rwx"},
@@ -145,8 +147,8 @@ func (st *settingsModalState) setPanePermissionChoice(next string, now time.Time
 		return false
 	}
 	animatedChoice := current
-	st.panePermissionFormatAnim.setValue(&animatedChoice, next, now)
-	st.panePermissionFormatAnim.anim.setPulse(next, now)
+	st.panePermissionFormatAnim.Set(&animatedChoice, next, now)
+	st.panePermissionFormatAnim.SetPulse(next, now)
 	st.paneShowPermissions = next != "off"
 	if next != "off" {
 		st.panePermissionFormat = next
@@ -171,8 +173,8 @@ func (st *settingsModalState) stepPanePermissionFormat(step int, now time.Time) 
 	return st.setPanePermissionChoice(next, now)
 }
 
-func settingsPaneDateOptions() []terminalShellOption {
-	return []terminalShellOption{
+func settingsPaneDateOptions() []shells.Option {
+	return []shells.Option{
 		{Key: "friendly", Label: "Jul 11 2026"},
 		{Key: "iso", Label: "2026-07-11"},
 		{Key: "day_first", Label: "11 Jul 2026"},
@@ -180,8 +182,8 @@ func settingsPaneDateOptions() []terminalShellOption {
 	}
 }
 
-func settingsPaneTimeOptions() []terminalShellOption {
-	return []terminalShellOption{
+func settingsPaneTimeOptions() []shells.Option {
+	return []shells.Option{
 		{Key: "none", Label: "No time"},
 		{Key: "minutes", Label: "16:47"},
 		{Key: "seconds", Label: "16:47:09"},
@@ -253,8 +255,8 @@ func (st *settingsModalState) loadPaneDateFormat(formats []string) {
 	}
 	st.paneDatePreset, st.paneTimePreset = settingsDetectPaneDatePresets(primary)
 	st.paneDateFormatEdit.SetText(primary)
-	st.paneDatePresetAnim = settingsChoiceAnim{}
-	st.paneTimePresetAnim = settingsChoiceAnim{}
+	st.paneDatePresetAnim = kit.Choice{}
+	st.paneTimePresetAnim = kit.Choice{}
 	st.paneDateFallbackFormats = append(st.paneDateFallbackFormats[:0], formats[1:]...)
 }
 
@@ -333,8 +335,8 @@ func (st *settingsModalState) stepPaneSettingsMode(step int, now time.Time) bool
 	if next == current || next == "" {
 		return false
 	}
-	st.paneSettingsModeAnim.setValue(&st.paneSettingsMode, next, now)
-	st.paneSettingsModeAnim.anim.setPulse(next, now)
+	st.paneSettingsModeAnim.Set(&st.paneSettingsMode, next, now)
+	st.paneSettingsModeAnim.SetPulse(next, now)
 	return true
 }
 
@@ -355,8 +357,8 @@ func (st *settingsModalState) stepPaneDatePreset(step int, now time.Time) bool {
 	if next == "" || next == st.paneDatePreset {
 		return false
 	}
-	st.paneDatePresetAnim.setValue(&st.paneDatePreset, next, now)
-	st.paneDatePresetAnim.anim.setPulse(next, now)
+	st.paneDatePresetAnim.Set(&st.paneDatePreset, next, now)
+	st.paneDatePresetAnim.SetPulse(next, now)
 	st.applyPaneDatePresets()
 	return true
 }
@@ -375,8 +377,8 @@ func (st *settingsModalState) stepPaneTimePreset(step int, now time.Time) bool {
 	if next == "" || next == current {
 		return false
 	}
-	st.paneTimePresetAnim.setValue(&st.paneTimePreset, next, now)
-	st.paneTimePresetAnim.anim.setPulse(next, now)
+	st.paneTimePresetAnim.Set(&st.paneTimePreset, next, now)
+	st.paneTimePresetAnim.SetPulse(next, now)
 	if st.paneDatePreset == "custom" {
 		st.paneDatePreset = "friendly"
 	}
@@ -388,55 +390,25 @@ func (ui *UI) layoutSettingsFilePaneEditor(th *material.Theme, gtx layout.Contex
 	if st == nil {
 		return layout.Dimensions{}
 	}
-	mode := normalizeSettingsPaneMode(st.paneSettingsMode)
-	st.paneSettingsMode = mode
-	modeClicks := []struct {
-		key   string
-		label string
-		click *widget.Clickable
-	}{
-		{key: "full", label: "Full mode", click: &st.paneSettingsFullClick},
-		{key: "brief", label: "Brief mode", click: &st.paneSettingsBriefClick},
-		{key: "statusbar", label: "Status bar", click: &st.paneSettingsStatusBarClick},
-		{key: "other", label: "Other", click: &st.paneSettingsOtherClick},
+	options := []kit.Option{
+		{Key: "full", Label: "Full mode", Click: &st.paneSettingsFullClick},
+		{Key: "brief", Label: "Brief mode", Click: &st.paneSettingsBriefClick},
+		{Key: "statusbar", Label: "Status bar", Click: &st.paneSettingsStatusBarClick},
+		{Key: "other", Label: "Other", Click: &st.paneSettingsOtherClick},
 	}
-	for _, item := range modeClicks {
-		for item.click.Clicked(gtx) {
-			st.paneSettingsModeAnim.setValue(&st.paneSettingsMode, item.key, gtx.Now)
-			st.paneSettingsModeAnim.anim.setPulse(item.key, gtx.Now)
+	st.paneSettingsMode = normalizeSettingsPaneMode(st.paneSettingsMode)
+	for _, option := range options {
+		for option.Click.Clicked(gtx) {
+			st.paneSettingsModeAnim.Set(&st.paneSettingsMode, option.Key, gtx.Now)
+			st.paneSettingsModeAnim.SetPulse(option.Key, gtx.Now)
 			st.setKeyboardFocus(settingsKeyboardFocusFilePaneMode)
 			st.generalTabList.Position = layout.Position{}
 		}
 	}
-	hoverKey := ""
-	for _, item := range modeClicks {
-		if item.click.Hovered() {
-			hoverKey = item.key
-		}
-	}
-	st.paneSettingsModeAnim.anim.setHover(hoverKey, gtx.Now)
-	mode = normalizeSettingsPaneMode(st.paneSettingsMode)
-	pos, posAnim := st.paneSettingsModeAnim.position(gtx.Now, mode, settingsPaneModeKeys)
-	tabs := make([]slidingTabSpec, 0, len(modeClicks))
-	animating := posAnim
-	for _, item := range modeClicks {
-		active, a := st.paneSettingsModeAnim.fill(gtx.Now, mode, item.key)
-		hover, h := st.paneSettingsModeAnim.anim.hoverFill(gtx.Now, item.key)
-		pulse, p := st.paneSettingsModeAnim.anim.pulseFill(gtx.Now, item.key)
-		focus := float32(0)
-		if st.focus == settingsKeyboardFocusFilePaneMode && item.key == mode {
-			focus = 1
-		}
-		animating = animating || a || h || p
-		tabs = append(tabs, slidingTabSpec{Label: item.label, Click: item.click, ActiveFill: active, HoverFill: hover, PulseFill: pulse, FocusFill: focus})
-	}
-	if animating {
-		gtx.Execute(op.InvalidateCmd{})
-	}
-	stripH := gtx.Dp(unit.Dp(24))
+	mode := st.paneSettingsMode
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return ui.layoutSlidingTabStrip(th, gtx, stripH, pos, ui.scaleModalFontSize(10), tabs)
+			return ui.settingsStyle(th).Choose(gtx, &st.paneSettingsModeAnim, settingsChoiceHeight, kit.BodySize, mode, st.focus == settingsKeyboardFocusFilePaneMode, options)
 		}),
 		layout.Rigid(layout.Spacer{Height: unit.Dp(12)}.Layout),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -478,23 +450,23 @@ func (ui *UI) layoutSettingsPaneCharsStepper(th *material.Theme, gtx layout.Cont
 	if stepper.valueClick.Hovered() || stepper.upClick.Hovered() || stepper.downClick.Hovered() {
 		pointer.CursorPointer.Add(gtx.Ops)
 	}
-	return fixedHeight(gtx, height, func(gtx layout.Context) layout.Dimensions {
+	return kit.FixedHeight(gtx, height, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				return ui.layoutSettingsFontSizeValue(th, gtx, &stepper.valueClick, value, focused, ui.scaleModalFontSize(10))
 			}),
 			layout.Rigid(layout.Spacer{Width: unit.Dp(2)}.Layout),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return fixedWidth(gtx, gtx.Dp(unit.Dp(17)), func(gtx layout.Context) layout.Dimensions {
+				return kit.FixedWidth(gtx, gtx.Dp(unit.Dp(17)), func(gtx layout.Context) layout.Dimensions {
 					half := height / 2
 					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return fixedHeight(gtx, half, func(gtx layout.Context) layout.Dimensions {
+							return kit.FixedHeight(gtx, half, func(gtx layout.Context) layout.Dimensions {
 								return ui.layoutSettingsFontSizeButton(gtx, &stepper.upClick, uitheme.ArrowUpIcon(), focused)
 							})
 						}),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return fixedHeight(gtx, height-half, func(gtx layout.Context) layout.Dimensions {
+							return kit.FixedHeight(gtx, height-half, func(gtx layout.Context) layout.Dimensions {
 								return ui.layoutSettingsFontSizeButton(gtx, &stepper.downClick, uitheme.ArrowDownIcon(), focused)
 							})
 						}),
@@ -512,7 +484,7 @@ func (ui *UI) layoutSettingsPaneWidthRow(th *material.Theme, gtx layout.Context,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return fixedWidth(gtx, gtx.Dp(unit.Dp(78)), func(gtx layout.Context) layout.Dimensions {
+					return kit.FixedWidth(gtx, gtx.Dp(unit.Dp(78)), func(gtx layout.Context) layout.Dimensions {
 						return ui.layoutSettingsPaneCharsStepper(th, gtx, st, stepper, value, focus)
 					})
 				}),
@@ -541,7 +513,7 @@ func (ui *UI) layoutSettingsPaneFullTab(th *material.Theme, gtx layout.Context, 
 		layout.Rigid(ui.settingsPaneControlLabel(th, "Permissions column")),
 		layout.Rigid(layout.Spacer{Height: unit.Dp(4)}.Layout),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return fixedWidth(gtx, gtx.Dp(unit.Dp(256)), func(gtx layout.Context) layout.Dimensions {
+			return kit.FixedWidth(gtx, gtx.Dp(unit.Dp(256)), func(gtx layout.Context) layout.Dimensions {
 				return ui.layoutSettingsShellPicker(th, gtx, permissionOptions, st.panePermissionFormatClicks[:], st.panePermissionChoice(), &st.panePermissionFormatAnim, st.focus == settingsKeyboardFocusFilePanePermissionFormat)
 			})
 		}),
@@ -566,8 +538,8 @@ func (ui *UI) layoutSettingsPaneOtherTab(th *material.Theme, gtx layout.Context,
 	for i, option := range settingsCompletionSoundOptions() {
 		for st.generalCompletionSoundClicks[i].Clicked(gtx) {
 			st.setKeyboardFocus(settingsKeyboardFocusGeneralCompletionSound)
-			st.generalCompletionSoundAnim.setValue(&st.generalCompletionSound, option.Key, gtx.Now)
-			st.generalCompletionSoundAnim.anim.setPulse(option.Key, gtx.Now)
+			st.generalCompletionSoundAnim.Set(&st.generalCompletionSound, option.Key, gtx.Now)
+			st.generalCompletionSoundAnim.SetPulse(option.Key, gtx.Now)
 		}
 	}
 	sectionLabel := func(txt string) layout.Widget { return settingsViewerRowLabel(ui, th, txt, true) }
@@ -654,16 +626,16 @@ func (ui *UI) layoutSettingsPaneDateBuilder(th *material.Theme, gtx layout.Conte
 	for i, option := range dateOptions {
 		for st.paneDatePresetClicks[i].Clicked(gtx) {
 			st.setKeyboardFocus(settingsKeyboardFocusFilePaneDateStyle)
-			st.paneDatePresetAnim.setValue(&st.paneDatePreset, option.Key, gtx.Now)
-			st.paneDatePresetAnim.anim.setPulse(option.Key, gtx.Now)
+			st.paneDatePresetAnim.Set(&st.paneDatePreset, option.Key, gtx.Now)
+			st.paneDatePresetAnim.SetPulse(option.Key, gtx.Now)
 			st.applyPaneDatePresets()
 		}
 	}
 	for i, option := range timeOptions {
 		for st.paneTimePresetClicks[i].Clicked(gtx) {
 			st.setKeyboardFocus(settingsKeyboardFocusFilePaneTimeStyle)
-			st.paneTimePresetAnim.setValue(&st.paneTimePreset, option.Key, gtx.Now)
-			st.paneTimePresetAnim.anim.setPulse(option.Key, gtx.Now)
+			st.paneTimePresetAnim.Set(&st.paneTimePreset, option.Key, gtx.Now)
+			st.paneTimePresetAnim.SetPulse(option.Key, gtx.Now)
 			if st.paneDatePreset == "custom" {
 				st.paneDatePreset = "friendly"
 			}
@@ -752,7 +724,7 @@ func (ui *UI) settingsPanePreviewIcon(row settingsPanePreviewRow) table.LeadingI
 }
 
 func (ui *UI) layoutSettingsPanePreviewNameCell(th *material.Theme, gtx layout.Context, st *settingsModalState, row settingsPanePreviewRow, width int, fg color.NRGBA) layout.Dimensions {
-	return fixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
+	return kit.FixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
 		return layout.Inset{Left: unit.Dp(fm.ColumnPadDp()), Right: unit.Dp(fm.ColumnPadDp())}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			icon := ui.settingsPanePreviewIcon(row)
 			return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
@@ -769,7 +741,7 @@ func (ui *UI) layoutSettingsPanePreviewNameCell(th *material.Theme, gtx layout.C
 					lbl.Color = fg
 					lbl.MaxLines = 1
 					lbl.Truncator = "…"
-					return layoutVCenteredLabel(gtx, lbl)
+					return kit.CenteredLabel(gtx, lbl)
 				}),
 			)
 		})
@@ -793,11 +765,11 @@ const settingsPanePreviewFrameHeightDp = unit.Dp(154)
 func (ui *UI) layoutSettingsPanePreviewFrame(th *material.Theme, gtx layout.Context, title string, st *settingsModalState, content layout.Widget) layout.Dimensions {
 	palette := ui.settingsPaneDraftPalette(st)
 	height := gtx.Dp(settingsPanePreviewFrameHeightDp)
-	return fixedHeight(gtx, height, func(gtx layout.Context) layout.Dimensions {
+	return kit.FixedHeight(gtx, height, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return fixedHeight(gtx, gtx.Dp(unit.Dp(23)), func(gtx layout.Context) layout.Dimensions {
-					return fillBgExact(gtx, mixNRGBA(palette.PaneBg, palette.CurrentDirBg, 0.22), func(gtx layout.Context) layout.Dimensions {
+				return kit.FixedHeight(gtx, gtx.Dp(unit.Dp(23)), func(gtx layout.Context) layout.Dimensions {
+					return kit.Fill(gtx, kit.Mix(palette.PaneBg, palette.CurrentDirBg, 0.22), func(gtx layout.Context) layout.Dimensions {
 						return layout.Inset{Left: unit.Dp(7), Right: unit.Dp(7)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 							return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
 								layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
@@ -805,7 +777,7 @@ func (ui *UI) layoutSettingsPanePreviewFrame(th *material.Theme, gtx layout.Cont
 									lbl.Font.Typeface = ui.interfaceTypeface()
 									lbl.TextSize = ui.scaleModalFontSize(8)
 									lbl.Color = palette.CurrentDirFg
-									return layoutVCenteredLabel(gtx, lbl)
+									return kit.CenteredLabel(gtx, lbl)
 								}),
 								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 									lbl := material.Caption(th, title)
@@ -813,7 +785,7 @@ func (ui *UI) layoutSettingsPanePreviewFrame(th *material.Theme, gtx layout.Cont
 									lbl.Font.Weight = font.Medium
 									lbl.TextSize = ui.scaleModalFontSize(8)
 									lbl.Color = settingsColorPreviewStateColor(palette.PaneBg)
-									return layoutVCenteredLabel(gtx, lbl)
+									return kit.CenteredLabel(gtx, lbl)
 								}),
 							)
 						})
@@ -868,7 +840,7 @@ func (ui *UI) layoutSettingsFullPaneRows(th *material.Theme, gtx layout.Context,
 		perm = "0755"
 	}
 	cell := func(gtx layout.Context, txt string, width int, weight font.Weight, align text.Alignment, fg color.NRGBA) layout.Dimensions {
-		return fixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
+		return kit.FixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Left: unit.Dp(fm.ColumnPadDp()), Right: unit.Dp(fm.ColumnPadDp())}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				lbl := material.Label(th, scaleConfigFontSize(ui.fmCfg, 13), txt)
 				lbl.Font.Typeface = font.Typeface(st.paneFontFamily)
@@ -877,7 +849,7 @@ func (ui *UI) layoutSettingsFullPaneRows(th *material.Theme, gtx layout.Context,
 				lbl.Alignment = align
 				lbl.MaxLines = 1
 				lbl.Truncator = "…"
-				return layoutVCenteredLabel(gtx, lbl)
+				return kit.CenteredLabel(gtx, lbl)
 			})
 		})
 	}
@@ -896,8 +868,8 @@ func (ui *UI) layoutSettingsFullPaneRows(th *material.Theme, gtx layout.Context,
 				bg = palette.SelectedBg
 				fg = settingsEffectivePaneRowTextColor(palette, palette.SelectedFg)
 			}
-			return fixedHeight(gtx, rowH, func(gtx layout.Context) layout.Dimensions {
-				return fillBgExact(gtx, bg, func(gtx layout.Context) layout.Dimensions {
+			return kit.FixedHeight(gtx, rowH, func(gtx layout.Context) layout.Dimensions {
+				return kit.Fill(gtx, bg, func(gtx layout.Context) layout.Dimensions {
 					cols := []layout.FlexChild{layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						return ui.layoutSettingsPanePreviewNameCell(th, gtx, st, row, nameW, fg)
 					})}
@@ -940,7 +912,7 @@ func (ui *UI) layoutSettingsBriefPanePreview(th *material.Theme, gtx layout.Cont
 					for col := 0; col < count; col++ {
 						col := col
 						columns = append(columns, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return fixedWidth(gtx, colW, func(gtx layout.Context) layout.Dimensions {
+							return kit.FixedWidth(gtx, colW, func(gtx layout.Context) layout.Dimensions {
 								rows := make([]layout.FlexChild, 0, 5)
 								for row := 0; row < 5; row++ {
 									idx := col*5 + row
@@ -950,8 +922,8 @@ func (ui *UI) layoutSettingsBriefPanePreview(th *material.Theme, gtx layout.Cont
 										if idx == 7 {
 											bg = palette.SelectedBg
 										}
-										return fixedHeight(gtx, gtx.Dp(unit.Dp(18)), func(gtx layout.Context) layout.Dimensions {
-											return fillBgExact(gtx, bg, func(gtx layout.Context) layout.Dimensions {
+										return kit.FixedHeight(gtx, gtx.Dp(unit.Dp(18)), func(gtx layout.Context) layout.Dimensions {
+											return kit.Fill(gtx, bg, func(gtx layout.Context) layout.Dimensions {
 												fg := palette.PaneFg
 												if idx == 7 {
 													fg = settingsEffectivePaneRowTextColor(palette, palette.SelectedFg)
@@ -969,10 +941,10 @@ func (ui *UI) layoutSettingsBriefPanePreview(th *material.Theme, gtx layout.Cont
 				})
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return fixedHeight(gtx, gtx.Dp(unit.Dp(8)), func(gtx layout.Context) layout.Dimensions {
+				return kit.FixedHeight(gtx, gtx.Dp(unit.Dp(8)), func(gtx layout.Context) layout.Dimensions {
 					track, thumb := settingsPreviewScrollbarGeometry(gtx.Constraints.Max.X, gtx.Dp(unit.Dp(8)), max(gtx.Dp(unit.Dp(64)), gtx.Constraints.Max.X/3))
-					paintSettingsPreviewRoundedRect(gtx, track, palette.ScrollTrackH)
-					paintSettingsPreviewRoundedRect(gtx, thumb, palette.ScrollThumbH)
+					kit.FillPill(gtx, track, palette.ScrollTrackH)
+					kit.FillPill(gtx, thumb, palette.ScrollThumbH)
 					return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, gtx.Dp(unit.Dp(8)))}
 				})
 			}),
@@ -985,9 +957,9 @@ func (ui *UI) layoutSettingsFilePanePreviewScrollbar(gtx layout.Context, palette
 	trackH := gtx.Constraints.Max.Y
 	thumbH := max(gtx.Dp(unit.Dp(24)), trackH/3)
 	track, thumb := settingsPreviewScrollbarGeometry(trackW, trackH, thumbH)
-	return fixedWidth(gtx, trackW, func(gtx layout.Context) layout.Dimensions {
-		paintSettingsPreviewRoundedRect(gtx, track, palette.ScrollTrackH)
-		paintSettingsPreviewRoundedRect(gtx, thumb, palette.ScrollThumbH)
+	return kit.FixedWidth(gtx, trackW, func(gtx layout.Context) layout.Dimensions {
+		kit.FillPill(gtx, track, palette.ScrollTrackH)
+		kit.FillPill(gtx, thumb, palette.ScrollThumbH)
 		return layout.Dimensions{Size: image.Pt(trackW, trackH)}
 	})
 }
@@ -1029,10 +1001,10 @@ var settingsStatusBarDateSampleTime = time.Date(2026, time.August, 18, 16, 40, 0
 // samples are derived from fm.StatusBarDateLayout so a layout change in fm
 // re-labels the picker by itself. "auto" has no layout of its own — it follows
 // the Full-mode column date builder — so it is the one worded label.
-func settingsStatusBarDateFormatOptions() []terminalShellOption {
-	options := []terminalShellOption{{Key: fm.StatusBarDateFormatAuto, Label: "Match columns"}}
+func settingsStatusBarDateFormatOptions() []shells.Option {
+	options := []shells.Option{{Key: fm.StatusBarDateFormatAuto, Label: "Match columns"}}
 	for _, key := range []string{fm.StatusBarDateFormatISO, fm.StatusBarDateFormatUS, fm.StatusBarDateFormatShort} {
-		options = append(options, terminalShellOption{
+		options = append(options, shells.Option{
 			Key:   key,
 			Label: settingsStatusBarDateSampleTime.Format(fm.StatusBarDateLayout(key)),
 		})
@@ -1051,8 +1023,8 @@ func (st *settingsModalState) setStatusBarDateFormat(next string, now time.Time)
 		return false
 	}
 	st.statusBarDateFormat = current
-	st.statusBarDateFormatAnim.setValue(&st.statusBarDateFormat, next, now)
-	st.statusBarDateFormatAnim.anim.setPulse(next, now)
+	st.statusBarDateFormatAnim.Set(&st.statusBarDateFormat, next, now)
+	st.statusBarDateFormatAnim.SetPulse(next, now)
 	return true
 }
 
@@ -1163,7 +1135,7 @@ func (ui *UI) layoutSettingsPaneStatusBarTab(th *material.Theme, gtx layout.Cont
 			if !st.statusBarEnabledBool.Value {
 				gtx = gtx.Disabled()
 			}
-			return fixedWidth(gtx, gtx.Dp(unit.Dp(430)), func(gtx layout.Context) layout.Dimensions {
+			return kit.FixedWidth(gtx, gtx.Dp(unit.Dp(430)), func(gtx layout.Context) layout.Dimensions {
 				return ui.layoutSettingsShellPicker(th, gtx, dateFormatOptions, st.statusBarDateFormatClicks[:],
 					fm.NormalizeStatusBarDateFormat(st.statusBarDateFormat), &st.statusBarDateFormatAnim,
 					st.focus == settingsKeyboardFocusStatusBarDateFormat)
@@ -1205,7 +1177,7 @@ func (ui *UI) layoutSettingsPaneStatusBarTab(th *material.Theme, gtx layout.Cont
 func (ui *UI) layoutSettingsStatusBarPreview(th *material.Theme, gtx layout.Context, st *settingsModalState) layout.Dimensions {
 	return ui.layoutSettingsPanePreviewFrame(th, gtx, "STATUS BAR PREVIEW", st, func(gtx layout.Context) layout.Dimensions {
 		palette := ui.settingsPaneDraftPalette(st)
-		return fillBgExact(gtx, palette.PaneBg, func(gtx layout.Context) layout.Dimensions {
+		return kit.Fill(gtx, palette.PaneBg, func(gtx layout.Context) layout.Dimensions {
 			return ui.layoutSettingsStatusBarPreviewPane(th, gtx, st, palette, st.statusBarEnabledBool.Value)
 		})
 	})
@@ -1437,7 +1409,7 @@ func (ui *UI) layoutSettingsStatusBarPreviewGrid(th *material.Theme, gtx layout.
 	for col := 0; col < settingsStatusBarPreviewGridColumns; col++ {
 		col := col
 		columns = append(columns, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return fixedWidth(gtx, colW, func(gtx layout.Context) layout.Dimensions {
+			return kit.FixedWidth(gtx, colW, func(gtx layout.Context) layout.Dimensions {
 				rows := make([]layout.FlexChild, 0, settingsStatusBarPreviewGridRows)
 				for row := 0; row < settingsStatusBarPreviewGridRows; row++ {
 					idx := col*settingsStatusBarPreviewGridRows + row
@@ -1471,8 +1443,8 @@ func (ui *UI) layoutSettingsStatusBarPreviewCell(th *material.Theme, gtx layout.
 		fg = settingsEffectivePaneRowTextColor(palette, palette.SelectedFg)
 	}
 	height := gtx.Dp(unit.Dp(18))
-	return fixedHeight(gtx, height, func(gtx layout.Context) layout.Dimensions {
-		return fillBgExact(gtx, bg, func(gtx layout.Context) layout.Dimensions {
+	return kit.FixedHeight(gtx, height, func(gtx layout.Context) layout.Dimensions {
+		return kit.Fill(gtx, bg, func(gtx layout.Context) layout.Dimensions {
 			width := max(1, gtx.Constraints.Max.X)
 			if selected {
 				defer clip.Rect(image.Rect(0, 0, width, height)).Push(gtx.Ops).Pop()
@@ -1487,10 +1459,10 @@ func (ui *UI) layoutSettingsStatusBarPreviewCell(th *material.Theme, gtx layout.
 // scrollbar, shared so the status bar mock reads as the same kind of pane.
 func (ui *UI) layoutSettingsPanePreviewHScrollbar(gtx layout.Context, palette filePanePalette) layout.Dimensions {
 	h := gtx.Dp(unit.Dp(8))
-	return fixedHeight(gtx, h, func(gtx layout.Context) layout.Dimensions {
+	return kit.FixedHeight(gtx, h, func(gtx layout.Context) layout.Dimensions {
 		track, thumb := settingsPreviewScrollbarGeometry(gtx.Constraints.Max.X, h, max(gtx.Dp(unit.Dp(64)), gtx.Constraints.Max.X/3))
-		paintSettingsPreviewRoundedRect(gtx, track, palette.ScrollTrackH)
-		paintSettingsPreviewRoundedRect(gtx, thumb, palette.ScrollThumbH)
+		kit.FillPill(gtx, track, palette.ScrollTrackH)
+		kit.FillPill(gtx, thumb, palette.ScrollThumbH)
 		return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, h)}
 	})
 }

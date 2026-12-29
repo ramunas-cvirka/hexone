@@ -6,6 +6,7 @@
 package ui
 
 import (
+	"hexone/ui/kit"
 	"image"
 	"image/color"
 	"image/png"
@@ -462,7 +463,7 @@ func measureStatusBarVerifyStripHeight(t *testing.T, ui *UI, th *material.Theme)
 	probe.TextSize = scaleThemeFontSize(th, 11)
 	probe.MaxLines = 1
 	probe.Truncator = ""
-	wantHeight := measureLabelUnconstrained(gtx, probe).Size.Y + 2*gtx.Dp(unit.Dp(4))
+	wantHeight := kit.MeasureLabel(gtx, probe).Size.Y + 2*gtx.Dp(unit.Dp(4))
 	if dims.Size.Y != wantHeight {
 		t.Fatalf("status bar measured %dpx tall, want %dpx (one line of Body2 at 11sp plus 4dp of inset above and below)", dims.Size.Y, wantHeight)
 	}

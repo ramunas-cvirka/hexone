@@ -229,7 +229,7 @@ func TestStatusColumnWidthsCapTheOwnerColumn(t *testing.T) {
 // hole: a field whose filePaneStatusFieldColumnPx arm is missing renders as a
 // zero-width, invisible column — while its settings checkbox still looks
 // functional — and nothing else notices. The preview guard records a
-// zero-width fixedWidth label's semantic text anyway, and the all-fields pixel
+// zero-width kit.FixedWidth label's semantic text anyway, and the all-fields pixel
 // capture runs in marked mode, where the per-entry columns never render.
 //
 // The widths come through the real computeFilePaneStatusColumnWidths, so a

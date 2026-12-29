@@ -5,6 +5,7 @@ package ui
 
 import (
 	"hexone/fm"
+	"hexone/ui/kit"
 	"image/color"
 	"math"
 )
@@ -126,12 +127,12 @@ func contrastTextColor(bg color.NRGBA) color.NRGBA {
 
 func bestContrastColor(bg color.NRGBA, choices ...color.NRGBA) color.NRGBA {
 	best := contrastTextColor(bg)
-	bestScore := contrastScore(bg, best)
+	bestScore := kit.Contrast(bg, best)
 	for _, c := range choices {
 		if c.A == 0 {
 			continue
 		}
-		if score := contrastScore(bg, c); score > bestScore {
+		if score := kit.Contrast(bg, c); score > bestScore {
 			best = c
 			bestScore = score
 		}
@@ -142,14 +143,14 @@ func bestContrastColor(bg color.NRGBA, choices ...color.NRGBA) color.NRGBA {
 func filePaneActiveBorderColor(bg color.NRGBA) color.NRGBA {
 	white := color.NRGBA{R: 255, G: 255, B: 255, A: 255}
 	black := color.NRGBA{A: 255}
-	accent := mixNRGBA(bg, white, 0.58)
-	if relativeLuminance(bg) >= 0.42 {
-		accent = mixNRGBA(bg, black, 0.52)
-		if contrastScore(bg, accent) < 2.1 {
-			accent = mixNRGBA(bg, black, 0.68)
+	accent := kit.Mix(bg, white, 0.58)
+	if kit.Luminance(bg) >= 0.42 {
+		accent = kit.Mix(bg, black, 0.52)
+		if kit.Contrast(bg, accent) < 2.1 {
+			accent = kit.Mix(bg, black, 0.68)
 		}
-	} else if contrastScore(bg, accent) < 2.1 {
-		accent = mixNRGBA(bg, white, 0.72)
+	} else if kit.Contrast(bg, accent) < 2.1 {
+		accent = kit.Mix(bg, white, 0.72)
 	}
 	accent.A = 89
 	return accent
@@ -159,7 +160,7 @@ func filePaneInactiveShadeColor(cfg *fm.Config, bg color.NRGBA) color.NRGBA {
 	if cfg != nil && !cfg.General.DimInactivePanes {
 		return color.NRGBA{}
 	}
-	lum := relativeLuminance(bg)
+	lum := kit.Luminance(bg)
 	tone := int(math.Round(0.2126*float64(bg.R) + 0.7152*float64(bg.G) + 0.0722*float64(bg.B)))
 	grayTone := clampU8(int(math.Round(float64(tone) * 0.78)))
 	alpha := uint8(58)
@@ -174,50 +175,47 @@ func filePaneInactiveShadeColor(cfg *fm.Config, bg color.NRGBA) color.NRGBA {
 		grayTone = clampU8(int(math.Round(float64(tone) * 0.82)))
 		alpha = 54
 	}
-	return color.NRGBA{R: grayTone, G: grayTone, B: grayTone, A: alpha}
+	if lum < 0.40 {
+		return color.NRGBA{R: grayTone, G: grayTone, B: grayTone, A: alpha}
+	}
+	// Grey would drain a light pane, so darken it with its own colour.
+	scale := func(v uint8) uint8 {
+		return clampU8(int(math.Round(float64(v) * float64(grayTone) / float64(tone))))
+	}
+	return color.NRGBA{R: scale(bg.R), G: scale(bg.G), B: scale(bg.B), A: alpha}
 }
 
 func filePaneScrollbarColors(bg, fg, hoverFg, selectedFg, currentDirFg color.NRGBA, thumbOverride, trackOverride string) (track, trackHover, thumb, thumbHover, thumbDrag color.NRGBA) {
 	accent := bestContrastColor(bg, fg, hoverFg, selectedFg, currentDirFg)
-	thumb = mixNRGBA(accent, bg, 0.16)
+	thumb = kit.Mix(accent, bg, 0.16)
 	thumb.A = 214
 	if c, ok := fm.ParseHexColor(thumbOverride); ok {
 		thumb = c
 	}
 
-	track = mixNRGBA(bg, thumb, 0.20)
+	track = kit.Mix(bg, thumb, 0.20)
 	track.A = 58
 	if c, ok := fm.ParseHexColor(trackOverride); ok {
 		track = c
 	}
 
-	thumbHover = mixNRGBA(thumb, accent, 0.16)
+	thumbHover = kit.Mix(thumb, accent, 0.16)
 	thumbHover.A = 234
-	thumbDrag = mixNRGBA(thumb, accent, 0.30)
+	thumbDrag = kit.Mix(thumb, accent, 0.30)
 	thumbDrag.A = 248
-	trackHover = mixNRGBA(track, thumb, 0.20)
+	trackHover = kit.Mix(track, thumb, 0.20)
 	if trackHover.A < 82 {
 		trackHover.A = 82
 	}
 	return track, trackHover, thumb, thumbHover, thumbDrag
 }
 
-func contrastScore(bg, fg color.NRGBA) float64 {
-	bgLum := relativeLuminance(bg)
-	fgLum := relativeLuminance(fg)
-	if bgLum < fgLum {
-		bgLum, fgLum = fgLum, bgLum
+func clampU8(v int) uint8 {
+	if v < 0 {
+		return 0
 	}
-	return (bgLum + 0.05) / (fgLum + 0.05)
-}
-
-func relativeLuminance(c color.NRGBA) float64 {
-	channel := func(v uint8) float64 {
-		x := float64(v) / 255
-		if x <= 0.03928 {
-			return x / 12.92
-		}
-		return math.Pow((x+0.055)/1.055, 2.4)
+	if v > 255 {
+		return 255
 	}
-	return 0.2126*channel(c.R) + 0.7152*channel(c.G) + 0.0722*channel(c.B)
+	return uint8(v)
 }

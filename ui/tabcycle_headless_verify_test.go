@@ -125,19 +125,19 @@ func TestHeadlessTabIndentedViewEditCycle(t *testing.T) {
 		return ui.fileViewer != nil && !ui.fileViewer.loading
 	})
 	waitFor("viewer syntax", func() bool {
-		return ui.fileViewer.stream.syntax.ready()
+		return ui.fileViewer.stream.syntax.Ready()
 	})
 	dumpState := func(label string) {
 		st := ui.fileViewer
 		t.Logf("--- %s: editMode=%v indentStyle=%q tabSize=%d maxCols=%d syntaxReady=%v",
-			label, st.editMode, st.editIndentStyle, st.editTabSize, st.stream.maxCols, st.stream.syntax.ready())
+			label, st.editMode, st.editIndentStyle, st.editTabSize, st.stream.maxCols, st.stream.syntax.Ready())
 		for i, line := range st.stream.lines {
-			spans, _ := st.stream.syntaxLine(i)
+			spans, _ := st.stream.syntax.Line(i)
 			fits := viewerSyntaxSpansFitLine(line, spans)
 			t.Logf("    line[%d]=%q len=%d spans=%d fits=%v", i, line, len(line), len(spans), fits)
 			for _, s := range spans {
 				t.Logf("        span bytes=[%d:%d] cols=[%d:%d] role=%v text=%q",
-					s.byteStart, s.byteEnd, s.colStart, s.colEnd, s.role, safeSlice(line, s.byteStart, s.byteEnd))
+					s.ByteStart, s.ByteEnd, s.ColStart, s.ColEnd, s.Role, safeSlice(line, s.ByteStart, s.ByteEnd))
 			}
 		}
 	}
@@ -151,7 +151,7 @@ func TestHeadlessTabIndentedViewEditCycle(t *testing.T) {
 	}
 	// let the edit-mode syntax rebuild land
 	waitFor("edit syntax", func() bool {
-		return ui.fileViewer.editSyntax.ready()
+		return ui.fileViewer.editSyntax.Ready()
 	})
 	editImg = render()
 	dumpState("edit")

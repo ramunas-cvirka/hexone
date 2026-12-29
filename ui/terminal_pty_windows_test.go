@@ -8,6 +8,7 @@ package ui
 import (
 	"errors"
 	"hexone/fm"
+	"hexone/shells"
 	"io"
 	"os"
 	"path/filepath"
@@ -17,8 +18,8 @@ import (
 )
 
 func TestWindowsTerminalProcessStartsCmd(t *testing.T) {
-	name, args := terminalCommandForShellOnGOOS("windows", "cmd", "")
-	proc, err := startTerminalProcess(name, args, "", terminalEnv(os.Environ(), 8, 40), 8, 40)
+	name, args := shells.Command("cmd", "")
+	proc, err := startTerminalProcess(name, args, "", shells.Environ(os.Environ(), 8, 40), 8, 40)
 	if err != nil {
 		if terminalProcessUnsupported(err) {
 			t.Skipf("ConPTY unsupported on this Windows host: %v", err)

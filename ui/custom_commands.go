@@ -6,8 +6,8 @@ package ui
 import (
 	"fmt"
 	"hexone/fm"
+	"hexone/ui/kit"
 	"image"
-	"image/color"
 	pathpkg "path"
 	"path/filepath"
 	"strings"
@@ -20,7 +20,6 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
-	"gioui.org/op/paint"
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
@@ -50,8 +49,9 @@ type customCommandEditorState struct {
 	runClick      widget.Clickable
 
 	commandClicks []widget.Clickable
+	slot          kit.Choice
 
-	actionsAnim  segmentedAnimState
+	actionsAnim  kit.Anim
 	lastErr      string
 	keyFocus     dialogKeyboardFocusState
 	focus        customCommandEditorFocus
@@ -418,27 +418,27 @@ func (ui *UI) layoutCustomCommandMenuCard(th *material.Theme, gtx layout.Context
 	}
 	if hoverID != ui.customCommandMenuHoverID {
 		ui.customCommandMenuHoverID = hoverID
-		ui.customCommandMenuHoverAnim.setHover(hoverID, gtx.Now)
+		ui.customCommandMenuHoverAnim.SetHover(hoverID, gtx.Now)
 		gtx.Execute(op.InvalidateCmd{})
 	}
-	return fixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
-		dims := fillRoundedClipBox(
+	return kit.FixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
+		dims := kit.FillRoundedClip(
 			gtx,
 			gtx.Dp(unit.Dp(filePaneOverlayCornerDp)),
-			scaleColorAlpha(theme.Bg, alpha),
-			scaleColorAlpha(theme.Border, alpha),
+			kit.Fade(theme.Bg, alpha),
+			kit.Fade(theme.Border, alpha),
 			func(gtx layout.Context) layout.Dimensions {
 				children := make([]layout.FlexChild, 0, len(items)+1)
 				children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return fixedHeight(gtx, ui.fileContextMenuTitleHeight(gtx), func(gtx layout.Context) layout.Dimensions {
+					return kit.FixedHeight(gtx, ui.fileContextMenuTitleHeight(gtx), func(gtx layout.Context) layout.Dimensions {
 						return layout.Inset{Left: unit.Dp(7), Right: unit.Dp(7), Top: unit.Dp(4), Bottom: unit.Dp(2)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 							lbl := material.Caption(th, "F2")
 							lbl.Font.Typeface = ui.interfaceTypeface()
 							lbl.Font.Weight = font.Medium
 							lbl.TextSize = scaleConfigFontSize(ui.fmCfg, 9)
-							lbl.Color = scaleColorAlpha(theme.Title, alpha)
+							lbl.Color = kit.Fade(theme.Title, alpha)
 							lbl.MaxLines = 1
-							return layoutVCenteredLabel(gtx, lbl)
+							return kit.CenteredLabel(gtx, lbl)
 						})
 					})
 				}))
@@ -446,7 +446,7 @@ func (ui *UI) layoutCustomCommandMenuCard(th *material.Theme, gtx layout.Context
 					i := i
 					item := item
 					children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						hoverFill, animating := ui.customCommandMenuHoverAnim.hoverFill(gtx.Now, item.key)
+						hoverFill, animating := ui.customCommandMenuHoverAnim.Hover(gtx.Now, item.key)
 						if animating {
 							gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(16 * time.Millisecond)})
 						}
@@ -480,7 +480,7 @@ func (ui *UI) layoutCustomCommandMenuPopup(th *material.Theme, gtx layout.Contex
 		}
 	}
 
-	alpha, slideY, animating := popupOpenProgress(gtx.Now, ui.customCommandMenuOpenedAt)
+	alpha, slideY, animating := kit.Opening(gtx.Now, ui.customCommandMenuOpenedAt)
 	if animating {
 		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(16 * time.Millisecond)})
 	}
@@ -699,7 +699,7 @@ func (st *customCommandEditorState) stepFocus(step int) bool {
 			break
 		}
 	}
-	return st.setFocus(order[dialogWrappedIndex(current, len(order), step)])
+	return st.setFocus(order[kit.WrapIndex(current, len(order), step)])
 }
 
 func (st *customCommandEditorState) stepAction(step int) bool {
@@ -718,7 +718,7 @@ func (st *customCommandEditorState) stepAction(step int) bool {
 			break
 		}
 	}
-	next := order[dialogWrappedIndex(current, len(order), step)]
+	next := order[kit.WrapIndex(current, len(order), step)]
 	if next == st.actionFocus {
 		return false
 	}
@@ -735,7 +735,7 @@ func (st *customCommandEditorState) stepSlot(step int) bool {
 	if current < 0 || current >= 10 {
 		current = 0
 	}
-	next := dialogWrappedIndex(current, 10, step)
+	next := kit.WrapIndex(current, 10, step)
 	if next == st.selected {
 		return false
 	}
@@ -1068,17 +1068,17 @@ func (ui *UI) handleCustomCommandEditorKeys(gtx layout.Context, st *customComman
 			}
 			switch st.actionFocus {
 			case customCommandEditorActionCancel:
-				st.actionsAnim.setPulse("cancel", gtx.Now)
+				st.actionsAnim.SetPulse("cancel", gtx.Now)
 				ui.closeCustomCommandEditor()
 				return true
 			case customCommandEditorActionRun:
-				st.actionsAnim.setPulse("run", gtx.Now)
+				st.actionsAnim.SetPulse("run", gtx.Now)
 				if ui.runCurrentCustomCommand(gtx.Now) {
 					gtx.Execute(op.InvalidateCmd{})
 					return true
 				}
 			default:
-				st.actionsAnim.setPulse("save", gtx.Now)
+				st.actionsAnim.SetPulse("save", gtx.Now)
 				ui.saveCurrentCustomCommand()
 			}
 			gtx.Execute(op.InvalidateCmd{})
@@ -1131,6 +1131,7 @@ func (ui *UI) layoutCustomCommandEditor(th *material.Theme, gtx layout.Context) 
 	for i := 0; i < 10; i++ {
 		i := i
 		for st.commandClicks[i].Clicked(gtx) {
+			st.slot.From(customCommandMenuShortcut(st.selected), gtx.Now)
 			st.selectSlot(i)
 			st.setFocus(customCommandEditorFocusSlots)
 			gtx.Execute(op.InvalidateCmd{})
@@ -1143,13 +1144,13 @@ func (ui *UI) layoutCustomCommandEditor(th *material.Theme, gtx layout.Context) 
 	}
 	if st.saveClick.Clicked(gtx) {
 		st.actionFocus = customCommandEditorActionSave
-		st.actionsAnim.setPulse("save", gtx.Now)
+		st.actionsAnim.SetPulse("save", gtx.Now)
 		ui.saveCurrentCustomCommand()
 		gtx.Execute(op.InvalidateCmd{})
 	}
 	if st.runClick.Clicked(gtx) {
 		st.actionFocus = customCommandEditorActionRun
-		st.actionsAnim.setPulse("run", gtx.Now)
+		st.actionsAnim.SetPulse("run", gtx.Now)
 		ui.runCurrentCustomCommand(gtx.Now)
 		gtx.Execute(op.InvalidateCmd{})
 		return layout.Dimensions{}
@@ -1157,146 +1158,43 @@ func (ui *UI) layoutCustomCommandEditor(th *material.Theme, gtx layout.Context) 
 	for st.backdropClick.Clicked(gtx) {
 	}
 
-	return st.backdropClick.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		defer clip.Rect(image.Rectangle{Max: gtx.Constraints.Max}).Push(gtx.Ops).Pop()
-		paint.FillShape(gtx.Ops, color.NRGBA{A: 130}, clip.Rect(image.Rectangle{Max: gtx.Constraints.Max}).Op())
-
-		width := gtx.Dp(unit.Dp(760))
-		if maxWidth := gtx.Constraints.Max.X - gtx.Dp(unit.Dp(28)); width > maxWidth {
-			width = maxWidth
-		}
-		if width < gtx.Dp(unit.Dp(340)) {
-			width = gtx.Dp(unit.Dp(340))
-		}
-
-		m := op.Record(gtx.Ops)
-		dialog := fixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
-			return fillRoundedBox(
-				gtx,
-				gtx.Dp(unit.Dp(filePaneOverlayCornerDp)),
-				color.NRGBA{R: 20, G: 20, B: 20, A: 252},
-				color.NRGBA{R: 255, G: 255, B: 255, A: 18},
-				func(gtx layout.Context) layout.Dimensions {
-					return layout.UniformInset(unit.Dp(10)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return ui.layoutCustomCommandEditorBody(th, gtx, st)
-					})
-				},
-			)
-		})
-		call := m.Stop()
-
-		x := (gtx.Constraints.Max.X - dialog.Size.X) / 2
-		y := (gtx.Constraints.Max.Y - dialog.Size.Y) / 2
-		if x < 0 {
-			x = 0
-		}
-		if y < 0 {
-			y = 0
-		}
-		offset := op.Offset(image.Pt(x, y)).Push(gtx.Ops)
-		call.Add(gtx.Ops)
-		offset.Pop()
-		return layout.Dimensions{Size: gtx.Constraints.Max, Baseline: dialog.Baseline}
+	return kit.Dialog{Width: 760, MinWidth: 340}.Layout(gtx, &st.backdropClick, func(gtx layout.Context) layout.Dimensions {
+		return ui.layoutCustomCommandEditorBody(th, gtx, st)
 	})
 }
 
 func (ui *UI) layoutCustomCommandEditorBody(th *material.Theme, gtx layout.Context, st *customCommandEditorState) layout.Dimensions {
-	hoverActionKey := ""
-	switch {
-	case st.cancelClick.Hovered():
-		hoverActionKey = "cancel"
-	case st.saveClick.Hovered():
-		hoverActionKey = "save"
-	case st.runClick.Hovered():
-		hoverActionKey = "run"
-	}
-	st.actionsAnim.setHover(hoverActionKey, gtx.Now)
-	hoverCancel, hoverAnimCancel := st.actionsAnim.hoverFill(gtx.Now, "cancel")
-	hoverSave, hoverAnimSave := st.actionsAnim.hoverFill(gtx.Now, "save")
-	hoverRun, hoverAnimRun := st.actionsAnim.hoverFill(gtx.Now, "run")
-	pulseCancel, pulseAnimCancel := st.actionsAnim.pulseFill(gtx.Now, "cancel")
-	pulseSave, pulseAnimSave := st.actionsAnim.pulseFill(gtx.Now, "save")
-	pulseRun, pulseAnimRun := st.actionsAnim.pulseFill(gtx.Now, "run")
-	if hoverAnimCancel || hoverAnimSave || hoverAnimRun || pulseAnimCancel || pulseAnimSave || pulseAnimRun {
-		gtx.Execute(op.InvalidateCmd{})
-	}
-
+	style := ui.dialogStyle(th)
 	canRun := st.canUpsertCurrentCommand()
-	saveLabel := st.saveLabel()
-
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+	return style.Column(gtx, "Custom Command", &st.closeClick,
+		style.Actions(&st.actionsAnim,
+			st.actionVisualState(customCommandEditorActionCancel, canRun).action("cancel", "Cancel", &st.cancelClick, false),
+			st.actionVisualState(customCommandEditorActionSave, canRun).action("save", st.saveLabel(), &st.saveClick, false),
+			st.actionVisualState(customCommandEditorActionRun, canRun).action("run", "Run", &st.runClick, !canRun),
+		),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
-				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					title := material.Body1(th, "Custom Command")
-					title.Font.Typeface = ui.interfaceTypeface()
-					title.Font.Weight = font.Bold
-					title.TextSize = ui.scaleDialogFontSize(12)
-					title.Color = txtColor
-					return title.Layout(gtx)
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return ui.layoutFlatCloseButton(gtx, &st.closeClick, false)
-				}),
-			)
-		}),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(5)}.Layout),
-		layout.Rigid(layoutDialogHorizontalDivider),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(7)}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			leftW := gtx.Dp(unit.Dp(190))
-			if gtx.Constraints.Max.X < gtx.Dp(unit.Dp(520)) {
-				leftW = 0
-			}
-			if leftW <= 0 {
+			fields := func(gtx layout.Context) layout.Dimensions {
 				return ui.layoutCustomCommandEditorFields(th, gtx, st)
 			}
-			_, _, totalH := customCommandEditorListMetrics(gtx)
-			return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Start}.Layout(gtx,
+			if gtx.Constraints.Max.X < gtx.Dp(520) {
+				return fields(gtx)
+			}
+			_, _, height := customCommandEditorListMetrics(gtx)
+			return layout.Flex{}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return fixedWidth(gtx, leftW, func(gtx layout.Context) layout.Dimensions {
+					return kit.FixedWidth(gtx, gtx.Dp(190), func(gtx layout.Context) layout.Dimensions {
 						return ui.layoutCustomCommandEditorList(th, gtx, st)
 					})
 				}),
-				layout.Rigid(layout.Spacer{Width: unit.Dp(14)}.Layout),
+				layout.Rigid(layout.Spacer{Width: kit.SpaceXL}.Layout),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return fixedHeight(gtx, totalH, layoutDialogVerticalDivider)
+					return kit.FixedHeight(gtx, height, kit.VerticalDivider)
 				}),
-				layout.Rigid(layout.Spacer{Width: unit.Dp(14)}.Layout),
-				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					return ui.layoutCustomCommandEditorFields(th, gtx, st)
-				}),
+				layout.Rigid(layout.Spacer{Width: kit.SpaceXL}.Layout),
+				layout.Flexed(1, fields),
 			)
 		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			if st.lastErr == "" {
-				return layout.Dimensions{}
-			}
-			return layout.Inset{Top: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				lbl := material.Caption(th, st.lastErr)
-				lbl.Font.Typeface = ui.interfaceTypeface()
-				lbl.TextSize = ui.scaleDialogFontSize(9)
-				lbl.Color = color.NRGBA{R: 220, G: 140, B: 140, A: 255}
-				lbl.MaxLines = 1
-				return lbl.Layout(gtx)
-			})
-		}),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(10)}.Layout),
-		layout.Rigid(layoutDialogHorizontalDivider),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(7)}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return ui.layoutDialogActionTriple(
-					th, gtx,
-					&st.cancelClick, "Cancel", hoverCancel, pulseCancel, false,
-					&st.saveClick, saveLabel, hoverSave, pulseSave, false,
-					&st.runClick, "Run", hoverRun, pulseRun, !canRun,
-					st.actionVisualState(customCommandEditorActionCancel, canRun),
-					st.actionVisualState(customCommandEditorActionSave, canRun),
-					st.actionVisualState(customCommandEditorActionRun, canRun),
-				)
-			})
-		}),
+		kit.When(st.lastErr != "", kit.SpaceS, style.Error(st.lastErr).Layout),
 	)
 }
 
@@ -1316,61 +1214,11 @@ func customCommandEditorSlotLabel(st *customCommandEditorState, index int) strin
 }
 
 func (ui *UI) layoutCustomCommandEditorList(th *material.Theme, gtx layout.Context, st *customCommandEditorState) layout.Dimensions {
-	st.ensureDraftSlots()
-	stripH, sepH, totalH := customCommandEditorListMetrics(gtx)
-	selected := st.selected
-	if selected < 0 || selected >= 10 {
-		selected = 0
+	options := make([]kit.Option, 10)
+	for i := range options {
+		options[i] = kit.Option{Key: customCommandMenuShortcut(i), Label: customCommandEditorSlotLabel(st, i), Click: &st.commandClicks[i]}
 	}
-	return fillBgExact(gtx, color.NRGBA{R: 24, G: 24, B: 24, A: 255}, func(gtx layout.Context) layout.Dimensions {
-		return fixedHeight(gtx, totalH, func(gtx layout.Context) layout.Dimensions {
-			w := gtx.Constraints.Max.X
-			if w < 1 {
-				w = 1
-			}
-			step := stripH + sepH
-			sliderY := selected * step
-			maxSliderY := totalH - stripH
-			if sliderY > maxSliderY {
-				sliderY = maxSliderY
-			}
-			if sliderY < 0 {
-				sliderY = 0
-			}
-
-			innerClip := clip.Rect(image.Rect(0, 0, w, totalH)).Push(gtx.Ops)
-			paint.FillShape(gtx.Ops, color.NRGBA{R: 54, G: 54, B: 54, A: 255}, clip.Rect(image.Rect(0, sliderY, w, sliderY+stripH)).Op())
-
-			children := make([]layout.FlexChild, 0, 19)
-			for i := 0; i < 10; i++ {
-				i := i
-				label := customCommandEditorSlotLabel(st, i)
-				activeFill := float32(0)
-				if i == selected {
-					activeFill = 1
-				}
-				hoverFill := float32(0)
-				if st.commandClicks[i].Hovered() {
-					hoverFill = 1
-				}
-				focusFill := float32(0)
-				if st.focus == customCommandEditorFocusSlots && i == selected {
-					focusFill = 1
-				}
-				children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return ui.layoutSettingsNavSliderSegment(th, gtx, &st.commandClicks[i], label, activeFill, hoverFill, 0, focusFill, stripH)
-				}))
-				if i < 9 {
-					children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return layoutSettingsNavSeparator(gtx)
-					}))
-				}
-			}
-			dims := layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
-			innerClip.Pop()
-			return dims
-		})
-	})
+	return ui.settingsStyle(th).Nav(gtx, &st.slot, customCommandMenuShortcut(st.selected), st.focus == customCommandEditorFocusSlots, options)
 }
 
 func customCommandEditorListMetrics(gtx layout.Context) (stripH, sepH, totalH int) {
@@ -1392,7 +1240,7 @@ func (ui *UI) layoutCustomCommandEditorFields(th *material.Theme, gtx layout.Con
 			lbl := material.Caption(th, label)
 			lbl.Font.Typeface = ui.interfaceTypeface()
 			lbl.TextSize = ui.scaleDialogFontSize(9)
-			lbl.Color = hintColor
+			lbl.Color = kit.Colors().TextHint
 			lbl.MaxLines = 1
 			return lbl.Layout(gtx)
 		}
@@ -1403,22 +1251,22 @@ func (ui *UI) layoutCustomCommandEditorFields(th *material.Theme, gtx layout.Con
 			materialEd := material.Editor(th, ed, hint)
 			materialEd.Font.Typeface = ui.viewerTypeface()
 			materialEd.TextSize = ui.scaleDialogFontSize(10)
-			materialEd.Color = txtColor
-			materialEd.HintColor = hintColor
+			materialEd.Color = kit.Colors().Text
+			materialEd.HintColor = kit.Colors().TextHint
 			host := func(gtx layout.Context) layout.Dimensions {
 				focused := gtx.Focused(ed) || st.focus == target
-				return layoutNeutralEditorBox(gtx, focused, true, func(gtx layout.Context) layout.Dimensions {
+				return kit.Field(gtx, focused, true, func(gtx layout.Context) layout.Dimensions {
 					if height > 0 {
-						return fixedHeight(gtx, gtx.Dp(height), materialEd.Layout)
+						return kit.FixedHeight(gtx, gtx.Dp(height), materialEd.Layout)
 					}
 					return materialEd.Layout(gtx)
 				})
 			}
-			return ui.layoutEditorWithContextMenu(th, gtx, id, ed, true, host)
+			return ui.layoutEditorWithContextMenu(gtx, id, ed, true, host)
 		}
 	}
 	_, _, totalH := customCommandEditorListMetrics(gtx)
-	return fixedHeight(gtx, totalH, func(gtx layout.Context) layout.Dimensions {
+	return kit.FixedHeight(gtx, totalH, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(rowLabel("Slot")),
 			layout.Rigid(layout.Spacer{Height: unit.Dp(2)}.Layout),
@@ -1427,7 +1275,7 @@ func (ui *UI) layoutCustomCommandEditorFields(th *material.Theme, gtx layout.Con
 				lbl := material.Body2(th, text)
 				lbl.Font.Typeface = ui.interfaceTypeface()
 				lbl.TextSize = ui.scaleDialogFontSize(10)
-				lbl.Color = txtColor
+				lbl.Color = kit.Colors().Text
 				lbl.MaxLines = 1
 				return lbl.Layout(gtx)
 			}),

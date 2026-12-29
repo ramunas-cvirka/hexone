@@ -4,6 +4,7 @@
 package ui
 
 import (
+	"hexone/ui/kit"
 	"image"
 
 	"gioui.org/font"
@@ -31,9 +32,11 @@ type terminalRenderKey struct {
 	metric                              unit.Metric
 	locale                              system.Locale
 	shaper                              *text.Shaper
+	palette                             *kit.Palette
 }
 
 type terminalRenderCache struct {
+	inks     *terminalInks
 	cells    []TerminalCell
 	key      terminalRenderKey
 	repeats  int

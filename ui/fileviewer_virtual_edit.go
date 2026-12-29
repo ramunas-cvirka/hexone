@@ -5,6 +5,7 @@ package ui
 
 import (
 	"hexone/fm"
+	"hexone/ui/highlight"
 	"image"
 	"io"
 	"sort"
@@ -358,8 +359,8 @@ func (st *fileViewerState) applyVirtualEditReplacement(start, end int, replaceme
 		st.editLineRunes = viewerEditLineRuneOffsetsFromView(v)
 	}
 	st.editDesiredColSet = false
-	st.editSyntax = viewerPreserveSyntaxAfterEdit(oldSyntax, oldChangedLines, startLine, endLine, startLocal, endLocal, replacement, v.lines)
-	v.setSyntax(st.editSyntax)
+	st.editSyntax = highlight.AfterEdit(oldSyntax, oldChangedLines, startLine, endLine, startLocal, endLocal, replacement, v.lines)
+	v.syntax = st.editSyntax
 	st.editSyntaxSeq++
 	st.editSyntaxDue = time.Now().Add(fileViewerEditSyntaxDelay)
 }

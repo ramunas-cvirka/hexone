@@ -4,6 +4,7 @@
 package ui
 
 import (
+	"hexone/ui/kit"
 	"image"
 	"image/color"
 	"math"
@@ -108,14 +109,12 @@ type pdfDocView struct {
 	surfaceRect  image.Rectangle
 	viewportRect image.Rectangle
 
-	scrollX     float64
-	scrollY     float64
-	visualX     float64
-	visualY     float64
-	visualReady bool
-	visualAt    time.Time
-	wheelCarryX float32
-	wheelCarryY float32
+	scrollX float64
+	scrollY float64
+	glideX  kit.Glide
+	glideY  kit.Glide
+	wheelX  kit.Wheel
+	wheelY  kit.Wheel
 
 	vTrackRect  image.Rectangle
 	vThumbRect  image.Rectangle
@@ -529,102 +528,31 @@ func (v *pdfDocView) syncVisualScroll() {
 	if v == nil {
 		return
 	}
-	v.visualX = v.scrollX
-	v.visualY = v.scrollY
-	v.visualReady = true
-	v.visualAt = time.Time{}
-}
-
-func (v *pdfDocView) smoothJumpLimit() float64 {
-	limit := float64(fileViewerImageKeyStepPx * 6)
-	if v == nil {
-		return limit
-	}
-	if view := float64(v.viewportRect.Dx()) * 0.75; view > limit {
-		limit = view
-	}
-	if view := float64(v.viewportRect.Dy()) * 0.75; view > limit {
-		limit = view
-	}
-	return limit
+	v.glideX.JumpTo(v.scrollX)
+	v.glideY.JumpTo(v.scrollY)
 }
 
 func (v *pdfDocView) prepareVisualScroll(now time.Time, smooth bool) bool {
 	if v == nil {
 		return false
 	}
-	targetX := v.scrollX
-	targetY := v.scrollY
-	if !v.visualReady {
-		v.visualX = targetX
-		v.visualY = targetY
-		v.visualReady = true
-		v.visualAt = now
-		return false
-	}
-	if !smooth || v.vDragging || v.hDragging || v.panning {
-		v.visualX = targetX
-		v.visualY = targetY
-		v.visualAt = now
-		return false
-	}
-	if math.Abs(targetX-v.visualX) > v.smoothJumpLimit() || math.Abs(targetY-v.visualY) > v.smoothJumpLimit() {
-		v.visualX = targetX
-		v.visualY = targetY
-		v.visualAt = now
-		return false
-	}
-	if v.visualAt.IsZero() {
-		v.visualAt = now
-	}
-	dt := now.Sub(v.visualAt)
-	if dt < 0 {
-		dt = 0
-	}
-	if dt > 120*time.Millisecond {
-		v.visualX = targetX
-		v.visualY = targetY
-		v.visualAt = now
-		return false
-	}
-	if dt == 0 && (targetX != v.visualX || targetY != v.visualY) {
-		dt = streamSmoothTick
-	}
-	if dt > 0 {
-		blend := float64(1 - math.Exp(-float64(dt)/float64(streamSmoothTau)))
-		if blend < 0 {
-			blend = 0
-		}
-		if blend > 1 {
-			blend = 1
-		}
-		v.visualX += (targetX - v.visualX) * blend
-		v.visualY += (targetY - v.visualY) * blend
-	}
-	v.visualAt = now
+	smooth = smooth && !v.vDragging && !v.hDragging && !v.panning
+	view := max(v.viewportRect.Dx(), v.viewportRect.Dy())
+	reach := glideReach(smooth, fileViewerImageKeyStepPx*6, view)
+	moving := v.glideX.Follow(v.scrollX, now, reach)
+	moving = v.glideY.Follow(v.scrollY, now, reach) || moving
 	maxX, maxY := v.maxScroll()
-	v.visualX = math.Min(math.Max(v.visualX, 0), maxX)
-	v.visualY = math.Min(math.Max(v.visualY, 0), maxY)
-	if math.Abs(targetX-v.visualX) < streamSmoothSnapEpsilon && math.Abs(targetY-v.visualY) < streamSmoothSnapEpsilon {
-		v.visualX = targetX
-		v.visualY = targetY
-		return false
-	}
-	return true
+	v.glideX.Limit(maxX)
+	v.glideY.Limit(maxY)
+	return moving
 }
 
 func (v *pdfDocView) displayScroll() (int, int) {
 	if v == nil {
 		return 0, 0
 	}
-	x, y := v.scrollX, v.scrollY
-	if v.visualReady {
-		x, y = v.visualX, v.visualY
-	}
 	maxX, maxY := v.maxScroll()
-	x = math.Min(math.Max(x, 0), maxX)
-	y = math.Min(math.Max(y, 0), maxY)
-	return int(math.Round(x)), int(math.Round(y))
+	return int(math.Round(v.glideX.Shown(v.scrollX, maxX))), int(math.Round(v.glideY.Shown(v.scrollY, maxY)))
 }
 
 // docOrigin returns the screen position of doc-space (0,0) given the
@@ -644,35 +572,19 @@ func (v *pdfDocView) docOrigin() image.Point {
 }
 
 func (v *pdfDocView) scrollWheelY(delta float32) bool {
-	if v == nil || delta == 0 {
+	if v == nil {
 		return false
 	}
-	if (delta > 0 && v.wheelCarryY < 0) || (delta < 0 && v.wheelCarryY > 0) {
-		v.wheelCarryY = 0
-	}
-	v.wheelCarryY += delta * fileViewerImageWheelStepPx
-	step := int(v.wheelCarryY)
-	if step == 0 {
-		return false
-	}
-	v.wheelCarryY -= float32(step)
-	return v.scrollBy(0, float64(step))
+	step := v.wheelY.Steps(delta * fileViewerImageWheelStepPx)
+	return step != 0 && v.scrollBy(0, float64(step))
 }
 
 func (v *pdfDocView) scrollWheelX(delta float32) bool {
-	if v == nil || delta == 0 {
+	if v == nil {
 		return false
 	}
-	if (delta > 0 && v.wheelCarryX < 0) || (delta < 0 && v.wheelCarryX > 0) {
-		v.wheelCarryX = 0
-	}
-	v.wheelCarryX += delta * fileViewerImageWheelStepPx
-	step := int(v.wheelCarryX)
-	if step == 0 {
-		return false
-	}
-	v.wheelCarryX -= float32(step)
-	return v.scrollBy(float64(step), 0)
+	step := v.wheelX.Steps(delta * fileViewerImageWheelStepPx)
+	return step != 0 && v.scrollBy(float64(step), 0)
 }
 
 // renderWidthFor is the pixel width a page should be rasterized at for the
@@ -1184,67 +1096,26 @@ func (v *pdfDocView) computeScrollbars(scrollbarPx int, needV, needH bool) {
 		track := image.Rect(v.viewportRect.Max.X, v.surfaceRect.Min.Y, v.surfaceRect.Max.X, v.viewportRect.Max.Y)
 		if track.Dx() > 0 && track.Dy() > 0 {
 			v.vTrackRect = track
-			v.vThumbRect = viewerScrollbarThumbForScroll(track, v.viewportRect.Dy(), int(math.Ceil(v.contentH)), float64(displayY), true)
+			v.vThumbRect = kit.Thumb(track, layout.Vertical, int64(v.viewportRect.Dy()), int64(math.Ceil(v.contentH)), float64(displayY))
 		}
 	}
 	if needH && scrollbarPx > 0 {
 		track := image.Rect(v.surfaceRect.Min.X, v.viewportRect.Max.Y, v.viewportRect.Max.X, v.surfaceRect.Max.Y)
 		if track.Dx() > 0 && track.Dy() > 0 {
 			v.hTrackRect = track
-			v.hThumbRect = viewerScrollbarThumbForScroll(track, v.viewportRect.Dx(), int(math.Ceil(v.contentW)), float64(displayX), false)
+			v.hThumbRect = kit.Thumb(track, layout.Horizontal, int64(v.viewportRect.Dx()), int64(math.Ceil(v.contentW)), float64(displayX))
 		}
 	}
 }
 
-func (v *pdfDocView) verticalThumbGrabY(pos image.Point) int {
-	if v == nil || v.vThumbRect.Dy() <= 0 {
-		return 0
-	}
-	grab := pos.Y - v.vThumbRect.Min.Y
-	if grab < 0 {
-		grab = 0
-	}
-	if grab > v.vThumbRect.Dy() {
-		grab = v.vThumbRect.Dy()
-	}
-	return grab
-}
-
-func (v *pdfDocView) horizontalThumbGrabX(pos image.Point) int {
-	if v == nil || v.hThumbRect.Dx() <= 0 {
-		return 0
-	}
-	grab := pos.X - v.hThumbRect.Min.X
-	if grab < 0 {
-		grab = 0
-	}
-	if grab > v.hThumbRect.Dx() {
-		grab = v.hThumbRect.Dx()
-	}
-	return grab
-}
-
 func (v *pdfDocView) setScrollFromVerticalDrag(posY, grab int) bool {
-	if v == nil || v.vTrackRect.Dy() <= 0 || v.vThumbRect.Dy() <= 0 {
+	if v == nil {
 		return false
 	}
-	_, maxScroll := v.maxScroll()
-	if maxScroll <= 0 {
-		return false
-	}
-	maxTravel := v.vTrackRect.Dy() - v.vThumbRect.Dy()
-	if maxTravel <= 0 {
-		return false
-	}
-	travel := posY - v.vTrackRect.Min.Y - grab
-	if travel < 0 {
-		travel = 0
-	}
-	if travel > maxTravel {
-		travel = maxTravel
-	}
-	next := float64(travel) / float64(maxTravel) * maxScroll
-	if next == v.scrollY {
+	at, ok := kit.ThumbDrag(v.vTrackRect, v.vThumbRect, layout.Vertical, image.Pt(0, posY), grab)
+	_, end := v.maxScroll()
+	next := at * end
+	if !ok || next == v.scrollY {
 		return false
 	}
 	v.scrollY = next
@@ -1252,26 +1123,13 @@ func (v *pdfDocView) setScrollFromVerticalDrag(posY, grab int) bool {
 }
 
 func (v *pdfDocView) setScrollFromHorizontalDrag(posX, grab int) bool {
-	if v == nil || v.hTrackRect.Dx() <= 0 || v.hThumbRect.Dx() <= 0 {
+	if v == nil {
 		return false
 	}
-	maxScroll, _ := v.maxScroll()
-	if maxScroll <= 0 {
-		return false
-	}
-	maxTravel := v.hTrackRect.Dx() - v.hThumbRect.Dx()
-	if maxTravel <= 0 {
-		return false
-	}
-	travel := posX - v.hTrackRect.Min.X - grab
-	if travel < 0 {
-		travel = 0
-	}
-	if travel > maxTravel {
-		travel = maxTravel
-	}
-	next := float64(travel) / float64(maxTravel) * maxScroll
-	if next == v.scrollX {
+	at, ok := kit.ThumbDrag(v.hTrackRect, v.hThumbRect, layout.Horizontal, image.Pt(posX, 0), grab)
+	end, _ := v.maxScroll()
+	next := at * end
+	if !ok || next == v.scrollX {
 		return false
 	}
 	v.scrollX = next
@@ -1603,12 +1461,12 @@ func (ui *UI) layoutPDFDocOutputView(_ *material.Theme, gtx layout.Context, st *
 	ui.handlePDFDocEvents(gtx, st)
 	if v.autoScrollSelection() {
 		st.markUserBrowsing(gtx.Now)
-		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(streamSmoothTick)})
+		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(kit.GlideTick)})
 	}
 	animating := v.prepareVisualScroll(gtx.Now, viewerSmoothScrolling(ui.fmCfg))
 	v.computeLayout(size, scrollbarPx)
 	if animating {
-		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(streamSmoothTick)})
+		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(kit.GlideTick)})
 	}
 	ui.ensurePDFDocAssets(gtx, st)
 	st.imagePreviewPage = v.currentPage()
@@ -1679,7 +1537,7 @@ func (ui *UI) handlePDFDocEvents(gtx layout.Context, st *fileViewerState) {
 			case viewerPointInRect(pos, v.vTrackRect):
 				v.vDragging = true
 				v.vDragID = pe.PointerID
-				v.vDragGrab = v.verticalThumbGrabY(pos)
+				v.vDragGrab = kit.ThumbGrab(v.vThumbRect, layout.Vertical, pos)
 				gtx.Execute(pointer.GrabCmd{Tag: &v.pointerTag, ID: pe.PointerID})
 				if v.setScrollFromVerticalDrag(pos.Y, v.vDragGrab) {
 					st.markUserBrowsing(gtx.Now)
@@ -1687,7 +1545,7 @@ func (ui *UI) handlePDFDocEvents(gtx layout.Context, st *fileViewerState) {
 			case viewerPointInRect(pos, v.hTrackRect):
 				v.hDragging = true
 				v.hDragID = pe.PointerID
-				v.hDragGrab = v.horizontalThumbGrabX(pos)
+				v.hDragGrab = kit.ThumbGrab(v.hThumbRect, layout.Horizontal, pos)
 				gtx.Execute(pointer.GrabCmd{Tag: &v.pointerTag, ID: pe.PointerID})
 				if v.setScrollFromHorizontalDrag(pos.X, v.hDragGrab) {
 					st.markUserBrowsing(gtx.Now)
@@ -1860,7 +1718,7 @@ func (ui *UI) paintPDFDocPages(gtx layout.Context, st *fileViewerState) {
 		if st.find.open && st.find.currentValid && st.find.index >= 0 && st.find.index < len(st.find.pdfMatches) {
 			match := st.find.pdfMatches[st.find.index]
 			if match.Page == page {
-				findColor := mixNRGBA(theme.StrongSelection, color.NRGBA{R: 0xFF, G: 0xC8, B: 0x4A, A: 0xFF}, 0.52)
+				findColor := kit.Mix(theme.StrongSelection, color.NRGBA{R: 0xFF, G: 0xC8, B: 0x4A, A: 0xFF}, 0.52)
 				findColor.A = 186
 				for _, r := range v.findRectsOnPage(match) {
 					findRect := image.Rect(

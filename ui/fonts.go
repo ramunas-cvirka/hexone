@@ -80,6 +80,10 @@ func (f *bundledFonts) sync(th *material.Theme, ui *UI) {
 		regular(selection.pane), bold(selection.pane),
 		regular(selection.chrome), bold(selection.chrome),
 		regular(selection.path), regular(selection.tabs),
+		// Iosevka has every symbol of the interface and by far the most others.
+		// The shaper takes from it what the chosen fonts lack.
+		regular(resources.BundledFontFamilyIosevkaNerdFontMono),
+		bold(resources.BundledFontFamilyIosevkaNerdFontMono),
 	}
 	previous := f.faces
 	f.faces = make(map[font.Font]bundledFace)

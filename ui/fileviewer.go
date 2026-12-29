@@ -11,6 +11,10 @@ import (
 	"fmt"
 	"hexone/filesys"
 	"hexone/fm"
+	"hexone/shells"
+	"hexone/ui/highlight"
+	"hexone/ui/kit"
+	"hexone/ui/markdown"
 	"hexone/ui/platform"
 	"image"
 	_ "image/gif"
@@ -81,12 +85,11 @@ type fileViewerPaneScrollSnapshot struct {
 }
 
 type fileViewerState struct {
-	pane    int
-	path    string
-	name    string
-	mode    string
-	tabPrev string
-	remote  *paneSSHSession
+	pane   int
+	path   string
+	name   string
+	mode   string
+	remote *paneSSHSession
 
 	paneScrollSnapshots []fileViewerPaneScrollSnapshot
 
@@ -117,7 +120,7 @@ type fileViewerState struct {
 	editFocus            bool
 	editDirty            bool
 	editBaselineText     string
-	editSyntax           viewerSyntaxDocument
+	editSyntax           highlight.Document
 	editSyntaxDue        time.Time
 	editSyntaxSeq        int
 	editSyntaxRunning    bool
@@ -178,9 +181,8 @@ type fileViewerState struct {
 	wordSelectRE          *regexp.Regexp
 	wordSelectExpr        string
 	updatedAt             time.Time
-	tabAnimAt             time.Time
 	stream                streamOutputView
-	markdown              markdownPreviewState
+	markdown              markdown.View
 	imageView             imagePreviewView
 	pdfDoc                pdfDocView
 	hex                   *hexViewerState
@@ -213,7 +215,7 @@ type fileViewerState struct {
 	pendingBinaryPreview   bool
 	pendingLineEnding      string
 	pendingBinaryData      []byte
-	pendingSyntax          viewerSyntaxDocument
+	pendingSyntax          highlight.Document
 	pendingSyntaxReady     bool
 	wrapEnabled            bool
 	menuOpen               bool
@@ -222,14 +224,6 @@ type fileViewerState struct {
 	menuOpenedAt           time.Time
 	menuHoverID            string
 	menuPointerTag         fileViewerEventTag
-	scrollbarTrack         image.Rectangle
-	scrollbarThumb         image.Rectangle
-	scrollbarDragging      bool
-	scrollbarDragID        pointer.ID
-	scrollbarHover         bool
-	scrollbarVisible       bool
-	scrollbarLines         int
-	scrollbarVisibleN      int
 
 	nextWatchCheck   time.Time
 	watchExists      bool
@@ -244,8 +238,7 @@ type fileViewerState struct {
 	resultCh         chan fileViewerResult
 	pdfDocCh         chan pdfDocResult
 	historyClicks    map[string]*widget.Clickable
-	tabAnim          segmentedAnimState
-	menuHoverAnim    segmentedAnimState
+	menuHoverAnim    kit.Anim
 	activeTabRect    image.Rectangle
 	encodingBarRect  image.Rectangle
 	encodingMenuRect image.Rectangle
@@ -274,7 +267,7 @@ type fileViewerResult struct {
 	binaryPreview   bool
 	lineEnding      string
 	binaryData      []byte
-	syntax          viewerSyntaxDocument
+	syntax          highlight.Document
 	syntaxReady     bool
 	partial         bool
 	final           bool
@@ -304,7 +297,7 @@ func (st *fileViewerState) openContextMenu(pos image.Point, now time.Time) {
 	st.menuPos = pos
 	st.menuOpenedAt = now
 	st.menuHoverID = ""
-	st.menuHoverAnim = segmentedAnimState{}
+	st.menuHoverAnim = kit.Anim{}
 }
 
 func (st *fileViewerState) closeContextMenu() {
@@ -315,7 +308,7 @@ func (st *fileViewerState) closeContextMenu() {
 	st.menuRect = image.Rectangle{}
 	st.menuOpenedAt = time.Time{}
 	st.menuHoverID = ""
-	st.menuHoverAnim = segmentedAnimState{}
+	st.menuHoverAnim = kit.Anim{}
 }
 
 func (st *fileViewerState) closeEncodingMenu() {
@@ -338,8 +331,8 @@ func (st *fileViewerState) clearSyntaxState() {
 	if st == nil {
 		return
 	}
-	st.stream.clearSyntax()
-	st.pendingSyntax = viewerSyntaxDocument{}
+	st.stream.syntax = highlight.Document{}
+	st.pendingSyntax = highlight.Document{}
 	st.pendingSyntaxReady = false
 }
 
@@ -665,7 +658,7 @@ func (ui *UI) handleFileViewerKeys(gtx layout.Context) {
 				continue
 			}
 			if viewerMarkdownPreviewActive(st) {
-				st.markdown.selectAllText()
+				st.markdown.SelectAll()
 				st.err = ""
 				gtx.Execute(op.InvalidateCmd{})
 				continue
@@ -693,9 +686,9 @@ func (ui *UI) copyFileViewerText(gtx layout.Context, fallbackAll bool) bool {
 		return false
 	}
 	if viewerMarkdownPreviewActive(st) {
-		text := st.markdown.selectedText()
+		text := st.markdown.SelectedText()
 		if text == "" && fallbackAll {
-			text = st.markdown.source
+			text = st.markdown.Source
 		}
 		if text == "" {
 			st.status = "nothing to copy"
@@ -901,7 +894,7 @@ func (ui *UI) openFileViewer(idx int, entry *filesys.Entry, remote *paneSSHSessi
 		}
 	}
 	st.stream.SetContent("")
-	st.markdown.initialize(st.path)
+	st.markdown.Initialize(st.path)
 	st.commandEditor.SingleLine = true
 	st.commandEditor.Submit = true
 	st.commandEditor.SetText(st.command)
@@ -1101,7 +1094,7 @@ func (ui *UI) performFileViewerKeyScroll(now time.Time, name key.Name) bool {
 		return ui.performFileViewerImageKeyScroll(now, st, name)
 	}
 	if viewerMarkdownPreviewActive(st) {
-		changed := st.markdown.scrollByKey(name)
+		changed := st.markdown.ScrollByKey(name)
 		if changed {
 			st.markUserBrowsing(now)
 		}
@@ -1352,8 +1345,8 @@ func (ui *UI) startFileViewerLoadWithOptions(now time.Time, force bool) {
 		sendViewerResult(ch, res)
 		if err == "" && viewerShouldBuildSyntax(mode, info, content) {
 			go func(currentSeq int, currentPath, currentContent string) {
-				syntax := viewerBuildSyntaxDocument(ctx, currentPath, currentContent)
-				if !syntax.ready() || ctx.Err() != nil {
+				syntax := highlight.Build(ctx, currentPath, currentContent)
+				if !syntax.Ready() || ctx.Err() != nil {
 					return
 				}
 				sendViewerResult(ch, fileViewerResult{
@@ -1445,9 +1438,9 @@ func (ui *UI) applyPendingFileViewerUpdate(st *fileViewerState, now time.Time) {
 	}
 	applyFileViewerContentResult(st, st.pendingContent)
 	if st.pendingSyntaxReady {
-		st.stream.setSyntax(st.pendingSyntax)
+		st.stream.syntax = st.pendingSyntax
 	}
-	st.pendingSyntax = viewerSyntaxDocument{}
+	st.pendingSyntax = highlight.Document{}
 	st.pendingSyntaxReady = false
 	st.restorePendingStreamSelection()
 	if !viewerSupportsFind(st) && st.find.open {
@@ -1484,9 +1477,9 @@ func (ui *UI) pumpFileViewerState(gtx layout.Context) {
 			if res.syntaxReady {
 				if st.pendingUpdate {
 					st.pendingSyntax = res.syntax
-					st.pendingSyntaxReady = res.syntax.ready()
-				} else if res.syntax.ready() && !st.detectedImagePreview && !st.detectedBinaryPreview && viewerModeSupportsSyntax(st.mode) {
-					st.stream.setSyntax(res.syntax)
+					st.pendingSyntaxReady = res.syntax.Ready()
+				} else if res.syntax.Ready() && !st.detectedImagePreview && !st.detectedBinaryPreview && viewerModeSupportsSyntax(st.mode) {
+					st.stream.syntax = res.syntax
 					gtx.Execute(op.InvalidateCmd{})
 				}
 				continue
@@ -1542,7 +1535,7 @@ func (ui *UI) pumpFileViewerState(gtx layout.Context) {
 				st.pendingBinaryPreview = res.binaryPreview
 				st.pendingLineEnding = res.lineEnding
 				st.pendingBinaryData = append([]byte(nil), res.binaryData...)
-				st.pendingSyntax = viewerSyntaxDocument{}
+				st.pendingSyntax = highlight.Document{}
 				st.pendingSyntaxReady = false
 				st.status = "update pending"
 				ui.scheduleFileViewerWatch(gtx)
@@ -1563,7 +1556,7 @@ func (ui *UI) pumpFileViewerState(gtx layout.Context) {
 			st.pendingLineEnding = ""
 			st.pendingBinaryData = nil
 			st.pendingEditableContent = ""
-			st.pendingSyntax = viewerSyntaxDocument{}
+			st.pendingSyntax = highlight.Document{}
 			st.pendingSyntaxReady = false
 			st.detectedEncoding = res.encoding
 			st.detectedEncodingBOM = res.encodingBOM
@@ -1835,10 +1828,10 @@ func applyFileViewerContentResult(st *fileViewerState, next string) {
 		return
 	}
 	markdownSource := next
-	if st.markdown.detected && st.mode == "file" && !st.editDirty {
+	if st.markdown.Detected && st.mode == "file" && !st.editDirty {
 		markdownSource = st.editableContent
 	}
-	st.markdown.setSource(st.path, markdownSource)
+	st.markdown.SetSource(st.path, markdownSource)
 	prev := st.content
 	if prev == next {
 		return
@@ -1955,27 +1948,6 @@ func viewerPointInRect(pos image.Point, rect image.Rectangle) bool {
 		return false
 	}
 	return pos.X >= rect.Min.X && pos.X < rect.Max.X && pos.Y >= rect.Min.Y && pos.Y < rect.Max.Y
-}
-
-func viewerTotalLines(content string) int {
-	if content == "" {
-		return 1
-	}
-	return strings.Count(content, "\n") + 1
-}
-
-func viewerScrollToLine(st *fileViewerState, line int) {
-	if st == nil || !st.editMode || st.mode != "file" || !st.editVirtualReady {
-		return
-	}
-	if line >= len(st.stream.lines) {
-		line = len(st.stream.lines) - 1
-	}
-	if line < 0 {
-		line = 0
-	}
-	virtualEditSetCaret(&st.stream, st.stream.lineByteStart(line), false)
-	st.revealVirtualEditCaret()
 }
 
 func viewerScrollByLines(st *fileViewerState, lines int) bool {
@@ -2106,36 +2078,6 @@ func viewerScrollByDelta(st *fileViewerState, delta float32) {
 	st.stream.scrollByDelta(delta)
 }
 
-func viewerScrollFromScrollbarPos(st *fileViewerState, y int) {
-	if st == nil || !st.scrollbarVisible {
-		return
-	}
-	track := st.scrollbarTrack
-	thumb := st.scrollbarThumb
-	if track.Dy() <= 0 || thumb.Dy() <= 0 {
-		return
-	}
-	maxTop := st.scrollbarLines - st.scrollbarVisibleN
-	if maxTop <= 0 {
-		return
-	}
-	maxTravel := track.Dy() - thumb.Dy()
-	if maxTravel <= 0 {
-		return
-	}
-	dragY := y - track.Min.Y - thumb.Dy()/2
-	if dragY < 0 {
-		dragY = 0
-	}
-	if dragY > maxTravel {
-		dragY = maxTravel
-	}
-	ratio := float32(dragY) / float32(maxTravel)
-	top := int(ratio*float32(maxTop) + 0.5)
-	targetLine := top + st.scrollbarVisibleN/2
-	viewerScrollToLine(st, targetLine)
-}
-
 func (st *fileViewerState) markUserBrowsing(now time.Time) {
 	if st == nil {
 		return
@@ -2151,20 +2093,6 @@ func (st *fileViewerState) userIsBrowsing(now time.Time) bool {
 		return false
 	}
 	return now.Before(st.userBrowseUntil)
-}
-
-func (st *fileViewerState) updateScrollbarHover(pos image.Point) bool {
-	if st == nil || !st.scrollbarVisible {
-		if st == nil {
-			return false
-		}
-		changed := st.scrollbarHover
-		st.scrollbarHover = false
-		return changed
-	}
-	old := st.scrollbarHover
-	st.scrollbarHover = viewerPointInRect(pos, st.scrollbarTrack)
-	return old != st.scrollbarHover
 }
 
 // captureWatchState stats synchronously, so it is for opening the viewer only.
@@ -2308,19 +2236,6 @@ func normalizeViewerMode(mode string) string {
 	}
 }
 
-func viewerTabIndex(key string) int {
-	switch key {
-	case "hex":
-		return 1
-	case "command":
-		return 2
-	case "history":
-		return 3
-	default:
-		return 0
-	}
-}
-
 func viewerStepMode(mode string, step int) string {
 	order := [...]string{"file", "hex", "command"}
 	current := normalizeViewerMode(mode)
@@ -2353,78 +2268,14 @@ func viewerModeTabStep(mods key.Modifiers) (int, bool) {
 	}
 }
 
-func (st *fileViewerState) activeTabKey() string {
-	if st == nil {
-		return "file"
-	}
-	if st.historyOpen {
-		return "history"
-	}
-	return normalizeViewerMode(st.mode)
-}
-
-func (st *fileViewerState) setHistoryOpen(open bool, now time.Time) {
+func (st *fileViewerState) setHistoryOpen(open bool) {
 	if st == nil || st.historyOpen == open {
 		return
 	}
 	if open {
 		st.closeEncodingMenu()
 	}
-	prev := st.activeTabKey()
 	st.historyOpen = open
-	if next := st.activeTabKey(); next != prev {
-		st.tabPrev = prev
-		st.tabAnimAt = now
-	}
-}
-
-func (st *fileViewerState) tabFill(now time.Time, key string) (float32, bool) {
-	if st == nil || key == "" {
-		return 0, false
-	}
-	current := st.activeTabKey()
-	if st.tabPrev == "" || st.tabAnimAt.IsZero() || st.tabPrev == current {
-		if key == current {
-			return 1, false
-		}
-		return 0, false
-	}
-	elapsed := now.Sub(st.tabAnimAt)
-	if elapsed >= toolbarAnimDur {
-		st.tabPrev = ""
-		st.tabAnimAt = time.Time{}
-		if key == current {
-			return 1, false
-		}
-		return 0, false
-	}
-	t := smoothstep01(clamp01(float32(elapsed) / float32(toolbarAnimDur)))
-	if key == current {
-		return t, true
-	}
-	if key == st.tabPrev {
-		return 1 - t, true
-	}
-	return 0, true
-}
-
-func (st *fileViewerState) tabPosition(now time.Time) (float32, bool) {
-	if st == nil {
-		return 0, false
-	}
-	current := float32(viewerTabIndex(st.activeTabKey()))
-	if st.tabPrev == "" || st.tabAnimAt.IsZero() || st.tabPrev == st.activeTabKey() {
-		return current, false
-	}
-	prev := float32(viewerTabIndex(st.tabPrev))
-	elapsed := now.Sub(st.tabAnimAt)
-	if elapsed >= toolbarAnimDur {
-		st.tabPrev = ""
-		st.tabAnimAt = time.Time{}
-		return current, false
-	}
-	t := smoothstep01(clamp01(float32(elapsed) / float32(toolbarAnimDur)))
-	return prev + (current-prev)*t, true
 }
 
 func (ui *UI) setFileViewerMode(mode string, now time.Time) {
@@ -2450,17 +2301,12 @@ func (ui *UI) setFileViewerMode(mode string, now time.Time) {
 	if st.editMode {
 		ui.stopFileViewerEdit()
 	}
-	prevTab := st.activeTabKey()
 	st.prepareStreamSelectionForMode(mode)
 	st.mode = mode
 	st.commandEditOn = false
 	st.commandFocus = false
 	st.historyOpen = false
 	st.closeEncodingMenu()
-	if nextTab := st.activeTabKey(); nextTab != prevTab {
-		st.tabPrev = prevTab
-		st.tabAnimAt = now
-	}
 	if st.mode == "command" {
 		st.command = ui.viewerCommandForTarget(st.path, st.remote, st.command)
 		if st.command == "" {
@@ -2503,7 +2349,7 @@ func (ui *UI) startViewerCommandEdit(now time.Time) {
 	if st == nil || st.mode != "command" {
 		return
 	}
-	st.setHistoryOpen(false, now)
+	st.setHistoryOpen(false)
 	st.closeEncodingMenu()
 	st.commandEditOn = true
 	st.commandFocus = true
@@ -2533,18 +2379,13 @@ func (ui *UI) applyViewerCommandEdit(now time.Time) {
 		return
 	}
 	st.command = cmd
-	prevTab := st.activeTabKey()
 	st.prepareStreamSelectionForMode("command")
 	st.mode = "command"
 	st.commandInfinite = viewerCommandLooksInfinite(st.command)
 	st.commandEditOn = false
 	st.commandFocus = false
-	st.setHistoryOpen(false, now)
+	st.setHistoryOpen(false)
 	st.clearModeSwitchFeedback()
-	if nextTab := st.activeTabKey(); nextTab != prevTab {
-		st.tabPrev = prevTab
-		st.tabAnimAt = now
-	}
 	if err := ui.rememberViewerCommand(st, cmd); err != nil {
 		st.err = err.Error()
 		return
@@ -2561,19 +2402,14 @@ func (ui *UI) applyViewerHistoryCommand(cmd string, now time.Time) {
 	if cmd == "" {
 		return
 	}
-	prevTab := st.activeTabKey()
 	st.prepareStreamSelectionForMode("command")
 	st.mode = "command"
 	st.command = cmd
 	st.commandInfinite = viewerCommandLooksInfinite(cmd)
 	st.commandEditOn = false
 	st.commandFocus = false
-	st.setHistoryOpen(false, now)
+	st.setHistoryOpen(false)
 	st.clearModeSwitchFeedback()
-	if nextTab := st.activeTabKey(); nextTab != prevTab {
-		st.tabPrev = prevTab
-		st.tabAnimAt = now
-	}
 	st.commandEditor.SetText(cmd)
 	if err := ui.rememberViewerCommand(st, cmd); err != nil {
 		st.err = err.Error()
@@ -2629,7 +2465,7 @@ func (ui *UI) viewerInitialModeAndCommandSized(path string, remote *paneSSHSessi
 	cmd, matchedRule, matchedTarget := ui.viewerDefaultCommand(path, remote, fallbackCommand)
 	// Markdown is a first-class native preview. F3 must open the rendered
 	// document even when a broad viewer command rule would otherwise match it.
-	if viewerPathLooksMarkdown(path) {
+	if markdown.IsMarkdown(path) {
 		return "file", cmd
 	}
 	archiveMember := remote == nil && filesys.ArchiveMemberPath(path)
@@ -3097,7 +2933,7 @@ func readViewerLocalCommand(ctx context.Context, path, cmdline string, shell vie
 
 	args := append(append([]string{}, shell.args...), cmdline)
 	cmd := exec.CommandContext(runCtx, shell.program, args...)
-	configureViewerCommandProcess(cmd)
+	shells.HideWindow(cmd)
 	cmd.Dir = viewerLocalCommandWorkingDir(path)
 	buf := newViewerCommandBuffer(maxBytes, cancel, infinite)
 	cmd.Stdout = buf
@@ -3524,7 +3360,7 @@ func resolveViewerShell(raw string, remote bool) viewerShellSpec {
 		if remote {
 			mode = "sh"
 		} else if runtime.GOOS == "windows" {
-			if terminalFirstLookPath(terminalLookPath, "pwsh.exe", "pwsh") != "" {
+			if shells.FindProgram(shells.LookPath, "pwsh.exe", "pwsh") != "" {
 				mode = "pwsh"
 			} else {
 				mode = "powershell"
@@ -3542,7 +3378,7 @@ func resolveViewerShell(raw string, remote bool) viewerShellSpec {
 			quoteFn: shellQuote,
 		}
 	case "pwsh":
-		program, args := terminalPowerShellCommand(runtime.GOOS, true, true)
+		program, args := shells.PowerShell(runtime.GOOS, true, true)
 		return viewerShellSpec{
 			name:    "pwsh",
 			program: program,
@@ -3550,7 +3386,7 @@ func resolveViewerShell(raw string, remote bool) viewerShellSpec {
 			quoteFn: powerShellQuote,
 		}
 	case "powershell":
-		program, args := terminalPowerShellCommand(runtime.GOOS, false, true)
+		program, args := shells.PowerShell(runtime.GOOS, false, true)
 		return viewerShellSpec{
 			name:    "powershell",
 			program: program,
@@ -3561,7 +3397,7 @@ func resolveViewerShell(raw string, remote bool) viewerShellSpec {
 		program := "cmd.exe"
 		if runtime.GOOS != "windows" {
 			program = "cmd"
-		} else if found := terminalFirstLookPath(terminalLookPath, "cmd.exe", "cmd"); found != "" {
+		} else if found := shells.FindProgram(shells.LookPath, "cmd.exe", "cmd"); found != "" {
 			program = found
 		}
 		return viewerShellSpec{
@@ -3575,7 +3411,7 @@ func resolveViewerShell(raw string, remote bool) viewerShellSpec {
 			if remote {
 				return resolveViewerShell("sh", true)
 			}
-			program := terminalFirstLookPath(terminalLookPath, "wsl.exe", "wsl")
+			program := shells.FindProgram(shells.LookPath, "wsl.exe", "wsl")
 			if program == "" {
 				program = "wsl.exe"
 			}
@@ -3617,23 +3453,7 @@ func cmdShellQuote(s string) string {
 }
 
 func wslShellQuote(s string) string {
-	return shellQuote(windowsPathToWSLPath(s))
-}
-
-func windowsPathToWSLPath(path string) string {
-	if len(path) >= 2 && path[1] == ':' && ((path[0] >= 'a' && path[0] <= 'z') || (path[0] >= 'A' && path[0] <= 'Z')) {
-		drive := path[0]
-		if drive >= 'A' && drive <= 'Z' {
-			drive += 'a' - 'A'
-		}
-		rest := strings.ReplaceAll(path[2:], `\`, "/")
-		rest = strings.TrimPrefix(rest, "/")
-		if rest == "" {
-			return "/mnt/" + string(drive)
-		}
-		return "/mnt/" + string(drive) + "/" + rest
-	}
-	return strings.ReplaceAll(path, `\`, "/")
+	return shellQuote(shells.WSLPath(s))
 }
 
 func expandViewerCommandTemplate(template, fullpath, filename string, quoteFn func(string) string) string {
@@ -4372,4 +4192,29 @@ func viewerClipboardContent(st *fileViewerState, text string) string {
 		return strings.ReplaceAll(text, "\n", "\r\n")
 	}
 	return text
+}
+
+func viewerApplyLiveSyntax(st *fileViewerState) {
+	if st == nil || !viewerModeSupportsSyntax(st.mode) || st.detectedImagePreview || st.detectedBinaryPreview {
+		return
+	}
+	if syntax := highlight.BuildLive(st.path, st.content); syntax.Ready() {
+		st.stream.syntax = syntax
+	}
+}
+
+func viewerShouldBuildSyntax(mode string, info viewerReadInfo, content string) bool {
+	return viewerModeSupportsSyntax(mode) &&
+		!info.imagePreview &&
+		!info.binaryPreview &&
+		strings.TrimSpace(content) != ""
+}
+
+func viewerModeSupportsSyntax(mode string) bool {
+	switch normalizeViewerMode(mode) {
+	case "file", "command":
+		return true
+	default:
+		return false
+	}
 }

@@ -6,9 +6,9 @@ package ui
 import (
 	"fmt"
 	"hexone/fm"
+	"hexone/ui/kit"
 	uitheme "hexone/ui/theme"
 	"image"
-	"image/color"
 	"strconv"
 	"strings"
 	"time"
@@ -48,11 +48,11 @@ type sshModalState struct {
 	keyPassEdit widget.Editor
 
 	savedSetups      []fm.SSHSetup
-	footerAnim       segmentedAnimState
-	setupHoverAnim   segmentedAnimState
-	setupSelectAnim  segmentedAnimState
-	removeHoverAnim  segmentedAnimState
-	addHoverAnim     segmentedAnimState
+	footerAnim       kit.Anim
+	setupHoverAnim   kit.Anim
+	setupSelectAnim  kit.Anim
+	removeHoverAnim  kit.Anim
+	addHoverAnim     kit.Anim
 	errText          string
 	keyFocus         dialogKeyboardFocusState
 	focus            sshModalFocus
@@ -179,10 +179,10 @@ func (st *sshModalState) loadFromConfigWithSelected(cfg *fm.Config, selected int
 		st.setupList.Position = layout.Position{}
 	}
 	st.loadEditorsFromSelected()
-	st.setupHoverAnim = segmentedAnimState{}
-	st.setupSelectAnim = segmentedAnimState{}
-	st.removeHoverAnim = segmentedAnimState{}
-	st.addHoverAnim = segmentedAnimState{}
+	st.setupHoverAnim = kit.Anim{}
+	st.setupSelectAnim = kit.Anim{}
+	st.removeHoverAnim = kit.Anim{}
+	st.addHoverAnim = kit.Anim{}
 	st.errText = ""
 	st.focus = st.primaryFocus()
 	st.actionFocus = sshModalActionConnect
@@ -506,7 +506,7 @@ func (st *sshModalState) stepFocus(gtx layout.Context, step int) bool {
 			break
 		}
 	}
-	return st.setFocus(gtx, order[dialogWrappedIndex(current, len(order), step)])
+	return st.setFocus(gtx, order[kit.WrapIndex(current, len(order), step)])
 }
 
 func (st *sshModalState) stepAction(step int) bool {
@@ -524,7 +524,7 @@ func (st *sshModalState) stepAction(step int) bool {
 			break
 		}
 	}
-	next := order[dialogWrappedIndex(current, len(order), step)]
+	next := order[kit.WrapIndex(current, len(order), step)]
 	if next == st.actionFocus {
 		return false
 	}
@@ -628,7 +628,7 @@ func (st *sshModalState) addSetup() bool {
 		st.setups = append(st.setups, fm.SSHSetup{Port: 22})
 	}
 	st.selected = len(st.setups) - 1
-	st.setupSelectAnim = segmentedAnimState{}
+	st.setupSelectAnim = kit.Anim{}
 	st.loadEditorsFromSelected()
 	st.ensureSelectedVisible()
 	st.errText = ""
@@ -640,9 +640,9 @@ func (st *sshModalState) removeSetup(index int) bool {
 		return false
 	}
 	st.setups = append(st.setups[:index], st.setups[index+1:]...)
-	st.setupHoverAnim = segmentedAnimState{}
-	st.setupSelectAnim = segmentedAnimState{}
-	st.removeHoverAnim = segmentedAnimState{}
+	st.setupHoverAnim = kit.Anim{}
+	st.setupSelectAnim = kit.Anim{}
+	st.removeHoverAnim = kit.Anim{}
 	if len(st.setups) == 0 {
 		st.selected = -1
 	} else {
@@ -775,14 +775,14 @@ func (ui *UI) activateSSHModalAction(gtx layout.Context, st *sshModalState, acti
 	}
 	switch action {
 	case sshModalActionCancel:
-		st.footerAnim.setPulse("cancel", gtx.Now)
+		st.footerAnim.SetPulse("cancel", gtx.Now)
 		ui.closeSSHModal()
 		return true
 	case sshModalActionSave:
 		if st.transientConnect != nil {
 			return false
 		}
-		st.footerAnim.setPulse("save", gtx.Now)
+		st.footerAnim.SetPulse("save", gtx.Now)
 		if err := ui.saveSSHModal(); err != nil {
 			st.errText = err.Error()
 		} else {
@@ -790,7 +790,7 @@ func (ui *UI) activateSSHModalAction(gtx layout.Context, st *sshModalState, acti
 			st.focusKeyboard()
 		}
 	case sshModalActionConnect:
-		st.footerAnim.setPulse("connect", gtx.Now)
+		st.footerAnim.SetPulse("connect", gtx.Now)
 		if err := ui.connectSSHModalToActivePane(gtx.Now); err != nil {
 			st.errText = err.Error()
 		} else {
@@ -1024,107 +1024,35 @@ func (ui *UI) layoutSSHModal(th *material.Theme, gtx layout.Context) layout.Dime
 		}
 	}
 
-	return st.backdropClick.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		defer clip.Rect(image.Rectangle{Max: gtx.Constraints.Max}).Push(gtx.Ops).Pop()
-		paint.FillShape(gtx.Ops, color.NRGBA{A: 140}, clip.Rect(image.Rectangle{Max: gtx.Constraints.Max}).Op())
-
-		width := gtx.Dp(unit.Dp(760))
-		height := gtx.Dp(unit.Dp(280))
-		maxW := gtx.Constraints.Max.X - gtx.Dp(unit.Dp(20))
-		maxH := gtx.Constraints.Max.Y - gtx.Dp(unit.Dp(20))
-		if width > maxW {
-			width = maxW
+	return kit.Dialog{Width: 760, MinWidth: 560, Height: min(gtx.Dp(300), gtx.Constraints.Max.Y-2*gtx.Dp(kit.DialogMargin))}.Layout(gtx, &st.backdropClick, func(gtx layout.Context) layout.Dimensions {
+		title := "SSH Sessions"
+		if st.transientConnect != nil {
+			title = "SSH Key Passphrase"
 		}
-		if height > maxH {
-			height = maxH
-		}
-		if width < 560 {
-			width = 560
-		}
-		if height < 240 {
-			height = 240
-		}
-
-		m := op.Record(gtx.Ops)
-		card := fixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
-			return fixedHeight(gtx, height, func(gtx layout.Context) layout.Dimensions {
-				return fillRoundedBox(
-					gtx,
-					gtx.Dp(unit.Dp(filePaneOverlayCornerDp)),
-					color.NRGBA{R: 20, G: 20, B: 20, A: 252},
-					color.NRGBA{R: 255, G: 255, B: 255, A: 18},
-					func(gtx layout.Context) layout.Dimensions {
-						return layout.UniformInset(unit.Dp(6)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-							return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-									return ui.layoutSSHModalHeader(th, gtx, st)
-								}),
-								layout.Rigid(layout.Spacer{Height: unit.Dp(7)}.Layout),
-								layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-									return ui.layoutSSHModalBody(th, gtx, st)
-								}),
-								layout.Rigid(layout.Spacer{Height: unit.Dp(7)}.Layout),
-								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-									return ui.layoutSSHModalFooter(th, gtx, st)
-								}),
-							)
-						})
-					},
-				)
-			})
-		})
-		call := m.Stop()
-
-		x := (gtx.Constraints.Max.X - card.Size.X) / 2
-		y := (gtx.Constraints.Max.Y - card.Size.Y) / 2
-		if x < 0 {
-			x = 0
-		}
-		if y < 0 {
-			y = 0
-		}
-		offset := op.Offset(image.Pt(x, y)).Push(gtx.Ops)
-		call.Add(gtx.Ops)
-		offset.Pop()
-		return layout.Dimensions{Size: gtx.Constraints.Max}
+		style := ui.settingsStyle(th)
+		return style.Column(gtx, title, &st.closeClick,
+			style.Actions(&st.footerAnim,
+				st.actionVisualState(sshModalActionCancel).action("cancel", "Cancel", &st.cancelClick, false),
+				st.actionVisualState(sshModalActionSave).action("save", st.saveLabel(), &st.saveClick, st.transientConnect != nil),
+				st.actionVisualState(sshModalActionConnect).action("connect", "Connect", &st.connectClick, false),
+			),
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				return ui.layoutSSHModalBody(th, gtx, st)
+			}),
+			kit.When(st.errText != "", kit.SpaceS, style.Error(st.errText).Layout),
+		)
 	})
-}
-
-func (ui *UI) layoutSSHModalHeader(th *material.Theme, gtx layout.Context, st *sshModalState) layout.Dimensions {
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
-				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					title := "SSH Sessions"
-					if st != nil && st.transientConnect != nil {
-						title = "SSH Key Passphrase"
-					}
-					lbl := material.Body1(th, title)
-					lbl.Font.Typeface = ui.interfaceTypeface()
-					lbl.Font.Weight = font.Bold
-					lbl.TextSize = ui.scaleModalFontSize(12)
-					lbl.Color = txtColor
-					return lbl.Layout(gtx)
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return ui.layoutFlatCloseButton(gtx, &st.closeClick, false)
-				}),
-			)
-		}),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(5)}.Layout),
-		layout.Rigid(layoutDialogHorizontalDivider),
-	)
 }
 
 func (ui *UI) layoutSSHModalBody(th *material.Theme, gtx layout.Context, st *sshModalState) layout.Dimensions {
 	return layout.Flex{Axis: layout.Horizontal}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return fixedWidth(gtx, gtx.Dp(unit.Dp(270)), func(gtx layout.Context) layout.Dimensions {
+			return kit.FixedWidth(gtx, gtx.Dp(unit.Dp(270)), func(gtx layout.Context) layout.Dimensions {
 				return ui.layoutSSHSetupsList(th, gtx, st)
 			})
 		}),
 		layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
-		layout.Rigid(layoutDialogVerticalDivider),
+		layout.Rigid(kit.VerticalDivider),
 		layout.Rigid(layout.Spacer{Width: unit.Dp(14)}.Layout),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			return ui.layoutSSHSetupForm(th, gtx, st)
@@ -1145,18 +1073,18 @@ func (ui *UI) layoutSSHSetupsList(th *material.Theme, gtx layout.Context, st *ss
 			hoveredRemove = key
 		}
 	}
-	st.setupHoverAnim.setHover(hoveredSetup, gtx.Now)
-	st.removeHoverAnim.setHover(hoveredRemove, gtx.Now)
+	st.setupHoverAnim.SetHover(hoveredSetup, gtx.Now)
+	st.removeHoverAnim.SetHover(hoveredRemove, gtx.Now)
 	selectedSetup := ""
 	if st.selected >= 0 {
 		selectedSetup = strconv.Itoa(st.selected)
 	}
-	st.setupSelectAnim.setHover(selectedSetup, gtx.Now)
+	st.setupSelectAnim.SetHover(selectedSetup, gtx.Now)
 	addHovered := ""
 	if st.addClick.Hovered() {
 		addHovered = "add"
 	}
-	st.addHoverAnim.setHover(addHovered, gtx.Now)
+	st.addHoverAnim.SetHover(addHovered, gtx.Now)
 	if sshSetupAnimationsActive(st, gtx.Now) {
 		gtx.Execute(op.InvalidateCmd{})
 	}
@@ -1168,11 +1096,11 @@ func (ui *UI) layoutSSHSetupsList(th *material.Theme, gtx layout.Context, st *ss
 						lbl := material.Caption(th, "Saved setups")
 						lbl.Font.Typeface = ui.interfaceTypeface()
 						lbl.TextSize = ui.scaleModalFontSize(9)
-						lbl.Color = hintColor
+						lbl.Color = kit.Colors().TextHint
 						return lbl.Layout(gtx)
 					}),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						hover, _ := st.addHoverAnim.hoverFill(gtx.Now, "add")
+						hover, _ := st.addHoverAnim.Hover(gtx.Now, "add")
 						return ui.layoutSSHAddButtonAnimated(th, gtx, &st.addClick, visibleFocus == sshModalFocusAdd, smoothstep01(hover))
 					}),
 				)
@@ -1183,7 +1111,7 @@ func (ui *UI) layoutSSHSetupsList(th *material.Theme, gtx layout.Context, st *ss
 					lbl := material.Body2(th, "No setups yet. Press + to add one.")
 					lbl.Font.Typeface = ui.interfaceTypeface()
 					lbl.TextSize = ui.scaleModalFontSize(10)
-					lbl.Color = hintColor
+					lbl.Color = kit.Colors().TextHint
 					lbl.MaxLines = 3
 					return lbl.Layout(gtx)
 				}
@@ -1201,17 +1129,17 @@ func sshSetupAnimationsActive(st *sshModalState, now time.Time) bool {
 	}
 	for i := range st.setupClicks {
 		key := strconv.Itoa(i)
-		if _, animating := st.setupHoverAnim.hoverFill(now, key); animating {
+		if _, animating := st.setupHoverAnim.Hover(now, key); animating {
 			return true
 		}
-		if _, animating := st.setupSelectAnim.hoverFill(now, key); animating {
+		if _, animating := st.setupSelectAnim.Hover(now, key); animating {
 			return true
 		}
-		if _, animating := st.removeHoverAnim.hoverFill(now, key); animating {
+		if _, animating := st.removeHoverAnim.Hover(now, key); animating {
 			return true
 		}
 	}
-	_, animating := st.addHoverAnim.hoverFill(now, "add")
+	_, animating := st.addHoverAnim.Hover(now, "add")
 	return animating
 }
 
@@ -1225,17 +1153,18 @@ func (ui *UI) layoutSSHAddButton(th *material.Theme, gtx layout.Context, c *widg
 
 func (ui *UI) layoutSSHAddButtonAnimated(_ *material.Theme, gtx layout.Context, c *widget.Clickable, focused bool, hover float32) layout.Dimensions {
 	height := gtx.Dp(unit.Dp(20))
-	return fixedHeight(gtx, height, func(gtx layout.Context) layout.Dimensions {
-		dims := fixedWidth(gtx, tabStripControlWidth(gtx), func(gtx layout.Context) layout.Dimensions {
+	return kit.FixedHeight(gtx, height, func(gtx layout.Context) layout.Dimensions {
+		dims := kit.FixedWidth(gtx, tabStripControlWidth(gtx), func(gtx layout.Context) layout.Dimensions {
 			return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				pointer.CursorPointer.Add(gtx.Ops)
 				if c.Pressed() {
 					hover = 1
 				}
-				baseBG, baseFG := ui.tabStripButtonColors(true, false)
-				hoverBG, hoverFG := ui.tabStripButtonColors(true, true)
-				bg := mixNRGBA(baseBG, hoverBG, hover)
-				fg := mixNRGBA(baseFG, hoverFG, hover)
+				inks := ui.tabStripInks()
+				baseBG, baseFG := ui.tabStripButtonColors(inks, true, false)
+				hoverBG, hoverFG := ui.tabStripButtonColors(inks, true, true)
+				bg := kit.Mix(baseBG, hoverBG, hover)
+				fg := kit.Mix(baseFG, hoverFG, hover)
 				if bg.A != 0 {
 					paint.FillShape(gtx.Ops, bg, clip.Rect(image.Rectangle{Max: gtx.Constraints.Max}).Op())
 				}
@@ -1256,7 +1185,7 @@ func (ui *UI) layoutSSHAddButtonAnimated(_ *material.Theme, gtx layout.Context, 
 			if h < 1 {
 				h = 1
 			}
-			focus := ui.tabStripAccentColor(0)
+			focus := ui.tabStripAccentColor(ui.tabStripInks())
 			focus.A = 210
 			paint.FillShape(gtx.Ops, focus, clip.Rect(image.Rect(0, height-h, dims.Size.X, height)).Op())
 		}
@@ -1271,18 +1200,16 @@ func (ui *UI) layoutSSHSetupRow(th *material.Theme, gtx layout.Context, st *sshM
 
 	active := index == st.selected
 	key := strconv.Itoa(index)
-	hoverFill, _ := st.setupHoverAnim.hoverFill(gtx.Now, key)
-	selectFill, _ := st.setupSelectAnim.hoverFill(gtx.Now, key)
+	hoverFill, _ := st.setupHoverAnim.Hover(gtx.Now, key)
+	selectFill, _ := st.setupSelectAnim.Hover(gtx.Now, key)
 	hoverFill = smoothstep01(hoverFill)
 	selectFill = smoothstep01(selectFill)
-	bg := mixNRGBA(color.NRGBA{}, color.NRGBA{R: 40, G: 40, B: 40, A: 255}, selectFill)
-	bg = mixNRGBA(bg, color.NRGBA{R: 32, G: 32, B: 32, A: 255}, hoverFill*(1-selectFill))
-	if visibleFocus == sshModalFocusSetupsList {
-		bg = mixNRGBA(bg, color.NRGBA{R: 42, G: 54, B: 80, A: 255}, 0.35*selectFill)
-	}
+	chosen := kit.RowFill(true, false, visibleFocus == sshModalFocusSetupsList)
+	bg := kit.Fade(chosen, selectFill)
+	bg = kit.Mix(bg, kit.RowFill(false, true, false), hoverFill*(1-selectFill))
 
-	return fixedHeight(gtx, ui.sshSetupRowHeight(gtx), func(gtx layout.Context) layout.Dimensions {
-		return fillBgExact(gtx, bg, func(gtx layout.Context) layout.Dimensions {
+	return kit.FixedHeight(gtx, ui.sshSetupRowHeight(gtx), func(gtx layout.Context) layout.Dimensions {
+		return kit.Fill(gtx, bg, func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Left: unit.Dp(7), Right: unit.Dp(6), Top: unit.Dp(1), Bottom: unit.Dp(1)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
@@ -1293,15 +1220,15 @@ func (ui *UI) layoutSSHSetupRow(th *material.Theme, gtx layout.Context, st *sshM
 							lbl.Font.Typeface = ui.interfaceTypeface()
 							lbl.TextSize = ui.scaleModalFontSize(10)
 							lbl.Font.Weight = font.Medium
-							lbl.Color = txtColor
+							lbl.Color = kit.Colors().Text
 							lbl.MaxLines = 1
 							lbl.Truncator = "..."
-							return layoutVCenteredLabel(gtx, lbl)
+							return kit.CenteredLabel(gtx, lbl)
 						})
 					}),
 					layout.Rigid(layout.Spacer{Width: unit.Dp(2)}.Layout),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						hover, _ := st.removeHoverAnim.hoverFill(gtx.Now, key)
+						hover, _ := st.removeHoverAnim.Hover(gtx.Now, key)
 						return ui.layoutSSHCloseButtonAnimated(gtx, &st.setupRemoveClicks[index], active && visibleFocus == sshModalFocusRemove, smoothstep01(hover))
 					}),
 				)
@@ -1333,26 +1260,13 @@ func (ui *UI) layoutSSHCloseButtonVisual(gtx layout.Context, hover float32, pres
 	buttonW := icon + gtx.Dp(ui.scaleInterfaceDp(6))
 	buttonH := icon + gtx.Dp(ui.scaleInterfaceDp(6))
 
-	bg := color.NRGBA{}
-	iconColor := scaleColorAlpha(txtColor, 0.72)
-	if focused {
-		bg = color.NRGBA{R: 28, G: 36, B: 54, A: 210}
-		iconColor = color.NRGBA{R: 244, G: 248, B: 255, A: 238}
-	}
-	if hover > 0 {
-		bg = mixNRGBA(bg, color.NRGBA{R: 112, G: 40, B: 52, A: 238}, hover)
-		iconColor = mixNRGBA(iconColor, color.NRGBA{R: 255, G: 150, B: 164, A: 255}, hover)
-	}
-	if pressed {
-		bg = color.NRGBA{R: 136, G: 44, B: 60, A: 255}
-		iconColor = color.NRGBA{R: 255, G: 190, B: 198, A: 255}
-	}
+	bg, iconColor := kit.RemoveColors(hover, pressed, focused)
 
-	return fixedWidth(gtx, buttonW, func(gtx layout.Context) layout.Dimensions {
-		return fixedHeight(gtx, buttonH, func(gtx layout.Context) layout.Dimensions {
-			return fillBgExact(gtx, bg, func(gtx layout.Context) layout.Dimensions {
+	return kit.FixedWidth(gtx, buttonW, func(gtx layout.Context) layout.Dimensions {
+		return kit.FixedHeight(gtx, buttonH, func(gtx layout.Context) layout.Dimensions {
+			return kit.Fill(gtx, bg, func(gtx layout.Context) layout.Dimensions {
 				return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					drawTabCloseIcon(gtx, icon, iconColor)
+					kit.Cross(gtx, icon, iconColor)
 					return layout.Dimensions{Size: image.Pt(icon, icon)}
 				})
 			})
@@ -1370,7 +1284,7 @@ func (ui *UI) layoutSSHSetupForm(th *material.Theme, gtx layout.Context, st *ssh
 			lbl := material.Caption(th, "Setup details")
 			lbl.Font.Typeface = ui.interfaceTypeface()
 			lbl.TextSize = ui.scaleModalFontSize(9)
-			lbl.Color = hintColor
+			lbl.Color = kit.Colors().TextHint
 			return lbl.Layout(gtx)
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -1378,7 +1292,7 @@ func (ui *UI) layoutSSHSetupForm(th *material.Theme, gtx layout.Context, st *ssh
 			lbl.Font.Typeface = ui.interfaceTypeface()
 			lbl.Font.Weight = font.Medium
 			lbl.TextSize = ui.scaleModalFontSize(10)
-			lbl.Color = color.NRGBA{R: 220, G: 220, B: 220, A: 255}
+			lbl.Color = kit.Colors().Text
 			lbl.MaxLines = 1
 			lbl.Truncator = "..."
 			return lbl.Layout(gtx)
@@ -1391,7 +1305,7 @@ func (ui *UI) layoutSSHSetupForm(th *material.Theme, gtx layout.Context, st *ssh
 				}),
 				layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return fixedWidth(gtx, gtx.Dp(unit.Dp(72)), func(gtx layout.Context) layout.Dimensions {
+					return kit.FixedWidth(gtx, gtx.Dp(unit.Dp(72)), func(gtx layout.Context) layout.Dimensions {
 						return ui.layoutSSHField(th, gtx, "Port", &st.portEdit, "22", connectionFieldsEnabled, visibleFocus == sshModalFocusPort)
 					})
 				}),
@@ -1428,17 +1342,17 @@ func (ui *UI) layoutSSHField(th *material.Theme, gtx layout.Context, label strin
 	rowLabel := material.Caption(th, label)
 	rowLabel.Font.Typeface = ui.interfaceTypeface()
 	rowLabel.TextSize = ui.scaleModalFontSize(9)
-	rowLabel.Color = hintColor
+	rowLabel.Color = kit.Colors().TextHint
 
 	edState.ReadOnly = !enabled
 	ed := material.Editor(th, edState, hint)
 	ed.Font.Typeface = ui.interfaceTypeface()
 	ed.TextSize = ui.scaleModalFontSize(10)
-	ed.Color = txtColor
-	ed.HintColor = hintColor
+	ed.Color = kit.Colors().Text
+	ed.HintColor = kit.Colors().TextHint
 	if !enabled {
-		ed.Color = color.NRGBA{R: 132, G: 132, B: 132, A: 255}
-		ed.HintColor = color.NRGBA{R: 98, G: 98, B: 98, A: 255}
+		ed.Color = kit.Colors().TextDisabled
+		ed.HintColor = kit.Colors().TextDisabled
 	}
 	menuID := "ssh-" + strings.ToLower(strings.ReplaceAll(label, " ", "-"))
 
@@ -1446,102 +1360,34 @@ func (ui *UI) layoutSSHField(th *material.Theme, gtx layout.Context, label strin
 		layout.Rigid(rowLabel.Layout),
 		layout.Rigid(layout.Spacer{Height: unit.Dp(2)}.Layout),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return ui.layoutEditorWithContextMenu(th, gtx, menuID, edState, enabled, func(gtx layout.Context) layout.Dimensions {
-				return layoutNeutralEditorBox(gtx, focused || gtx.Focused(edState), enabled, ed.Layout)
+			return ui.layoutEditorWithContextMenu(gtx, menuID, edState, enabled, func(gtx layout.Context) layout.Dimensions {
+				return kit.Field(gtx, focused || gtx.Focused(edState), enabled, ed.Layout)
 			})
 		}),
 	)
 }
 
-func (ui *UI) layoutSSHModalFooter(th *material.Theme, gtx layout.Context, st *sshModalState) layout.Dimensions {
-	hoverFooterKey := ""
-	if st.cancelClick.Hovered() {
-		hoverFooterKey = "cancel"
-	}
-	if st.saveClick.Hovered() {
-		hoverFooterKey = "save"
-	}
-	if st.connectClick.Hovered() {
-		hoverFooterKey = "connect"
-	}
-	st.footerAnim.setHover(hoverFooterKey, gtx.Now)
-	hoverCancel, hoverAnimCancel := st.footerAnim.hoverFill(gtx.Now, "cancel")
-	hoverSave, hoverAnimSave := st.footerAnim.hoverFill(gtx.Now, "save")
-	hoverConnect, hoverAnimConnect := st.footerAnim.hoverFill(gtx.Now, "connect")
-	pulseCancel, pulseAnimCancel := st.footerAnim.pulseFill(gtx.Now, "cancel")
-	pulseSave, pulseAnimSave := st.footerAnim.pulseFill(gtx.Now, "save")
-	pulseConnect, pulseAnimConnect := st.footerAnim.pulseFill(gtx.Now, "connect")
-	cancelVisual := st.actionVisualState(sshModalActionCancel)
-	saveVisual := st.actionVisualState(sshModalActionSave)
-	connectVisual := st.actionVisualState(sshModalActionConnect)
-	saveLabel := st.saveLabel()
-	if hoverAnimCancel || hoverAnimSave || hoverAnimConnect || pulseAnimCancel || pulseAnimSave || pulseAnimConnect {
-		gtx.Execute(op.InvalidateCmd{})
+func rowIndexVisible(pos layout.Position, idx, total int) bool {
+	if idx < 0 || idx >= total || total == 0 {
+		return false
 	}
 
-	gtx.Constraints.Min.X = gtx.Constraints.Max.X
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(layoutDialogHorizontalDivider),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(7)}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints.Min.X = gtx.Constraints.Max.X
-			return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
-				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					maxX := gtx.Constraints.Max.X
-					if st.errText == "" {
-						return layout.Dimensions{Size: image.Pt(maxX, 1)}
-					}
-					lbl := material.Caption(th, st.errText)
-					lbl.Font.Typeface = ui.interfaceTypeface()
-					lbl.TextSize = ui.scaleModalFontSize(9)
-					lbl.Color = color.NRGBA{R: 255, G: 170, B: 170, A: 255}
-					lbl.MaxLines = 2
-					lbl.Truncator = "..."
-					dims := lbl.Layout(gtx)
-					if dims.Size.X < maxX {
-						dims.Size.X = maxX
-					}
-					return dims
-				}),
-				layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return fixedWidth(gtx, ui.sshFooterActionWidthPx(th, gtx, saveLabel), func(gtx layout.Context) layout.Dimensions {
-						return ui.layoutDialogActionTripleState(
-							th,
-							gtx,
-							&st.cancelClick,
-							"Cancel",
-							hoverCancel,
-							pulseCancel,
-							false,
-							&st.saveClick,
-							saveLabel,
-							hoverSave,
-							pulseSave,
-							st.transientConnect != nil,
-							&st.connectClick,
-							"Connect",
-							hoverConnect,
-							pulseConnect,
-							false,
-							cancelVisual,
-							saveVisual,
-							connectVisual,
-						)
-					})
-				}),
-			)
-		}),
-	)
-}
-
-func (ui *UI) sshFooterActionWidthPx(th *material.Theme, gtx layout.Context, saveLabel string) int {
-	leftW, _ := ui.dialogActionSegmentMetricsPx(th, gtx, "Cancel")
-	middleW, _ := ui.dialogActionSegmentMetricsPx(th, gtx, saveLabel)
-	rightW, _ := ui.dialogActionSegmentMetricsPx(th, gtx, "Connect")
-	gap := gtx.Dp(unit.Dp(4))
-	if gap < 1 {
-		gap = 1
+	first := pos.First
+	if first < 0 {
+		first = 0
 	}
-	return leftW + middleW + rightW + gap*2
+	if first >= total {
+		first = total - 1
+	}
+
+	count := pos.Count
+	if count <= 0 {
+		return idx == first
+	}
+
+	last := first + count - 1
+	if last >= total {
+		last = total - 1
+	}
+	return idx >= first && idx <= last
 }

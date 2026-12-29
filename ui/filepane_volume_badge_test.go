@@ -580,6 +580,10 @@ func TestFilePaneVolumeBadgeCapIsPerSource(t *testing.T) {
 	if got := healthyCalls.Load(); got != 1 {
 		t.Fatalf("lookups for the healthy directory = %d, want 1", got)
 	}
+	// Its goroutine may not have run yet, since nothing waits for it.
+	for deadline := time.Now().Add(5 * time.Second); wedgedCalls.Load() == 0 && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond)
+	}
 	if got := wedgedCalls.Load(); got != 1 {
 		t.Fatalf("lookups for the wedged directory = %d, want no replacement", got)
 	}

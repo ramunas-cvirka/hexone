@@ -4,11 +4,13 @@
 package ui
 
 import (
+	"hexone/ui/kit"
 	"image"
 	"testing"
 
 	"gioui.org/font"
 	"gioui.org/unit"
+	"gioui.org/widget"
 	"gioui.org/widget/material"
 	resources "hexone"
 	"hexone/fm"
@@ -47,29 +49,26 @@ func TestSyncThemeRuntimeAppliesPaneFont(t *testing.T) {
 	}
 }
 
-func TestDialogActionSegmentMetricsUseInterfaceFont(t *testing.T) {
+func TestDialogButtonsFollowTheInterfaceFont(t *testing.T) {
 	cfg := fm.DefaultConfig()
 	ui := NewUI(cfg)
 	th := material.NewTheme()
-	gtx := testLabelLayoutContext(image.Pt(320, 80))
+	size := func() image.Point {
+		ui.syncThemeRuntime(th)
+		gtx := testLabelLayoutContext(image.Pt(320, 80))
+		gtx.Constraints.Min = image.Point{}
+		var click widget.Clickable
+		button := kit.Action{Key: "delete", Label: "Deleting...", Click: &click}
+		return ui.dialogStyle(th).Actions(&kit.Anim{}, button)(gtx).Size
+	}
 
-	ui.syncThemeRuntime(th)
-	baseW, baseH := ui.dialogActionSegmentMetricsPx(th, gtx, "Deleting...")
-
+	base := size()
 	ui.textSize = unit.Sp(20)
-	ui.syncThemeRuntime(th)
-	paneLargeW, paneLargeH := ui.dialogActionSegmentMetricsPx(th, gtx, "Deleting...")
-	if paneLargeW != baseW || paneLargeH != baseH {
-		t.Fatalf("pane font changed dialog metrics from %dx%d to %dx%d", baseW, baseH, paneLargeW, paneLargeH)
+	if got := size(); got != base {
+		t.Fatalf("the pane font changed a dialog button from %v to %v", base, got)
 	}
-
 	cfg.Interface.FontSizeSp = 20
-	largeW, largeH := ui.dialogActionSegmentMetricsPx(th, gtx, "Deleting...")
-
-	if largeW <= baseW {
-		t.Fatalf("large width = %d, want > %d", largeW, baseW)
-	}
-	if largeH <= baseH {
-		t.Fatalf("large height = %d, want > %d", largeH, baseH)
+	if got := size(); got.X <= base.X || got.Y <= base.Y {
+		t.Fatalf("a dialog button with a large interface font is %v, want more than %v", got, base)
 	}
 }

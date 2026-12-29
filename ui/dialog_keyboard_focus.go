@@ -7,6 +7,8 @@ import (
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/layout"
+	"gioui.org/widget"
+	"hexone/ui/kit"
 )
 
 type dialogKeyboardFocusState struct {
@@ -17,6 +19,11 @@ type dialogKeyboardFocusState struct {
 type dialogActionVisualState struct {
 	Focused bool
 	Default bool
+}
+
+// action is a dialog button that looks like this state.
+func (v dialogActionVisualState) action(key, label string, click *widget.Clickable, disabled bool) kit.Action {
+	return kit.Action{Key: key, Label: label, Click: click, Disabled: disabled, Focused: v.Focused, Default: v.Default}
 }
 
 func (st *dialogKeyboardFocusState) attach(gtx layout.Context) {
@@ -46,24 +53,4 @@ func dialogTabStep(mods key.Modifiers) (int, bool) {
 	default:
 		return 0, false
 	}
-}
-
-func dialogWrappedIndex(current, count, step int) int {
-	if count <= 0 {
-		return 0
-	}
-	if current < 0 || current >= count {
-		if step < 0 {
-			return count - 1
-		}
-		return 0
-	}
-	next := current + step
-	for next < 0 {
-		next += count
-	}
-	for next >= count {
-		next -= count
-	}
-	return next
 }

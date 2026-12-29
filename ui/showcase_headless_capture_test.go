@@ -361,21 +361,10 @@ func showcaseTerminalUI(t *testing.T, cfg *fm.Config) *UI {
 func showcaseProtocolAnalyzerUI(cfg *fm.Config) *UI {
 	ui := NewUI(cfg)
 	ui.Tabs.Value = "tab2"
-	ui.tab2State.hexEd.SetText("78 78 1F 12 0B 08 1D 11 2E 10 CC 02 7A C7 EB 0C 46 58 49 00 14 8F 01 CC 00 28 7D 00 1F B8 00 03 80 81 0D 0A")
+	ui.analyzer.SetHex("78 78 1F 12 0B 08 1D 11 2E 10 CC 02 7A C7 EB 0C 46 58 49 00 14 8F 01 CC 00 28 7D 00 1F B8 00 03 80 81 0D 0A")
 	return ui
 }
 
 func showcaseSelectAnalyzerSerial(ui *UI) {
-	if ui == nil || ui.tab2State == nil {
-		return
-	}
-	for _, row := range analyzerLeafRows(ui.tab2State) {
-		if row.Span.Name != "serial" {
-			continue
-		}
-		ui.tab2State.selectedSpanKey = rangeKey(row.Span.Start, row.Span.End)
-		ui.tab2State.selectedRowID = row.Key
-		ui.tab2State.selectedHint = row.Span
-		break
-	}
+	ui.analyzer.SelectField("serial")
 }

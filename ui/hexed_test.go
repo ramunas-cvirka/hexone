@@ -71,23 +71,3 @@ func TestDecodeHexIgnoresEscapedNewlineMarkers(t *testing.T) {
 		t.Fatalf("byteCount=%d want 10", n)
 	}
 }
-
-func TestParseHexTextIgnoresNamedLineMarkers(t *testing.T) {
-	got, err := parseHexText("48 65 LF 6C 6C CRLF 6F")
-	if err != nil {
-		t.Fatalf("parseHexText returned error: %v", err)
-	}
-	if string(got) != "Hello" {
-		t.Fatalf("parsed=%q want %q", string(got), "Hello")
-	}
-}
-
-func TestParseHexTextKeepsRealHexBytes(t *testing.T) {
-	got, err := parseHexText("CF")
-	if err != nil {
-		t.Fatalf("parseHexText returned error: %v", err)
-	}
-	if len(got) != 1 || got[0] != 0xCF {
-		t.Fatalf("parsed=%v want [207]", got)
-	}
-}

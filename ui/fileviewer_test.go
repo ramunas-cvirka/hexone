@@ -1366,7 +1366,7 @@ func TestApplyFileViewerContentResultPreservesViewportAfterRollingTrim(t *testin
 	if got, want := st.stream.lines[st.stream.topLine], "b"; got != want {
 		t.Fatalf("top visible line=%q want %q", got, want)
 	}
-	if got, want := st.stream.visualTop, float32(0); got != want {
+	if got, want := st.stream.glide.Pos, float64(0); got != want {
 		t.Fatalf("visualTop=%v want %v", got, want)
 	}
 }

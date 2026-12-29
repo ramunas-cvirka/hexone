@@ -8,22 +8,18 @@ import (
 	"fmt"
 	"hexone/filesys"
 	"hexone/fm"
+	"hexone/ui/kit"
 	"image"
-	"image/color"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
 	"time"
 
-	"gioui.org/font"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op"
-	"gioui.org/op/clip"
-	"gioui.org/op/paint"
-	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 )
@@ -59,7 +55,7 @@ type fileMoveState struct {
 	lastErr string
 
 	doneCh      chan error
-	actionsAnim segmentedAnimState
+	actionsAnim kit.Anim
 	keyFocus    dialogKeyboardFocusState
 	focus       fileMoveDialogFocus
 	actionFocus fileMoveDialogAction
@@ -261,7 +257,7 @@ func (st *fileMoveState) stepFocus(step int) bool {
 			break
 		}
 	}
-	return st.setFocus(order[dialogWrappedIndex(current, len(order), step)])
+	return st.setFocus(order[kit.WrapIndex(current, len(order), step)])
 }
 
 func (st *fileMoveState) stepAction(step int) bool {
@@ -276,7 +272,7 @@ func (st *fileMoveState) stepAction(step int) bool {
 			break
 		}
 	}
-	next := order[dialogWrappedIndex(current, len(order), step)]
+	next := order[kit.WrapIndex(current, len(order), step)]
 	if next == st.actionFocus {
 		return false
 	}
@@ -706,7 +702,7 @@ func (ui *UI) layoutFileMoveDialog(th *material.Theme, gtx layout.Context) layou
 		if !ok || ke.State != key.Press || st.running || ke.Modifiers != 0 {
 			continue
 		}
-		st.actionsAnim.setPulse("confirm", gtx.Now)
+		st.actionsAnim.SetPulse("confirm", gtx.Now)
 		ui.submitFileMoveDialog(gtx.Now)
 		gtx.Execute(op.InvalidateCmd{})
 	}
@@ -773,11 +769,11 @@ func (ui *UI) layoutFileMoveDialog(th *material.Theme, gtx layout.Context) layou
 			}
 			switch st.actionFocus {
 			case fileMoveDialogActionCancel:
-				st.actionsAnim.setPulse("cancel", gtx.Now)
+				st.actionsAnim.SetPulse("cancel", gtx.Now)
 				ui.closeFileMoveDialog()
 				return layout.Dimensions{}
 			case fileMoveDialogActionConfirm:
-				st.actionsAnim.setPulse("confirm", gtx.Now)
+				st.actionsAnim.SetPulse("confirm", gtx.Now)
 				ui.submitFileMoveDialog(gtx.Now)
 				gtx.Execute(op.InvalidateCmd{})
 			}
@@ -793,7 +789,7 @@ func (ui *UI) layoutFileMoveDialog(th *material.Theme, gtx layout.Context) layou
 			submit, ok := ev.(widget.SubmitEvent)
 			if ok {
 				st.dstEdit.SetText(submit.Text)
-				st.actionsAnim.setPulse("confirm", gtx.Now)
+				st.actionsAnim.SetPulse("confirm", gtx.Now)
 				ui.submitFileMoveDialog(gtx.Now)
 				gtx.Execute(op.InvalidateCmd{})
 				continue
@@ -814,7 +810,7 @@ func (ui *UI) layoutFileMoveDialog(th *material.Theme, gtx layout.Context) layou
 		return layout.Dimensions{}
 	}
 	if st.confirmClick.Clicked(gtx) && !st.running {
-		st.actionsAnim.setPulse("confirm", gtx.Now)
+		st.actionsAnim.SetPulse("confirm", gtx.Now)
 		ui.submitFileMoveDialog(gtx.Now)
 	}
 	if st.running {
@@ -829,215 +825,58 @@ func (ui *UI) layoutFileMoveDialog(th *material.Theme, gtx layout.Context) layou
 		gtx.Execute(key.FocusCmd{Tag: &st.dstEdit})
 	}
 
-	return st.backdropClick.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		defer clip.Rect(image.Rectangle{Max: gtx.Constraints.Max}).Push(gtx.Ops).Pop()
-		paint.FillShape(gtx.Ops, color.NRGBA{A: 120}, clip.Rect(image.Rectangle{Max: gtx.Constraints.Max}).Op())
-
-		paneRect := ui.filePaneRectForOverlay(gtx, st.pane)
-		wideOverwrite := !st.running && ((st.multiSource() && st.conflictCount > 0) || (!st.multiSource() && st.dstInfo.Exists && !st.previewSameTarget()))
-		dialogWidth := unit.Dp(430)
-		maxWidth := paneRect.Dx() - gtx.Dp(unit.Dp(16))
-		if wideOverwrite {
-			dialogWidth = unit.Dp(620)
-			maxWidth = gtx.Constraints.Max.X - gtx.Dp(unit.Dp(16))
-		}
-		width := gtx.Dp(ui.scaleInterfaceDp(dialogWidth))
-		if maxWidth < 220 {
-			maxWidth = 220
-		}
-		if width > maxWidth {
-			width = maxWidth
-		}
-		if width < 220 {
-			width = 220
-		}
-
-		m := op.Record(gtx.Ops)
-		dialog := fixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
-			return fillRoundedBox(
-				gtx,
-				gtx.Dp(unit.Dp(filePaneOverlayCornerDp)),
-				color.NRGBA{R: 20, G: 20, B: 20, A: 252},
-				color.NRGBA{R: 255, G: 255, B: 255, A: 18},
-				func(gtx layout.Context) layout.Dimensions {
-					return layout.UniformInset(unit.Dp(8)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return ui.layoutFileMoveDialogBody(th, gtx, st)
-					})
-				},
-			)
-		})
-		call := m.Stop()
-
-		x := paneRect.Min.X + (paneRect.Dx()-dialog.Size.X)/2
-		if wideOverwrite {
-			x = (gtx.Constraints.Max.X - dialog.Size.X) / 2
-		}
-		y := paneRect.Min.Y + (paneRect.Dy()-dialog.Size.Y)/2
-		if x < 0 {
-			x = 0
-		}
-		if y < 0 {
-			y = 0
-		}
-		offset := op.Offset(image.Pt(x, y)).Push(gtx.Ops)
-		call.Add(gtx.Ops)
-		offset.Pop()
-
-		if st.running {
-			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(33 * time.Millisecond)})
-		}
-		return layout.Dimensions{Size: gtx.Constraints.Max, Baseline: dialog.Baseline}
+	dialog := kit.Dialog{Area: ui.filePaneRectForOverlay(gtx, st.pane), Width: ui.scaleInterfaceDp(430), MinWidth: 220, Running: st.running}
+	if !st.running && ((st.multiSource() && st.conflictCount > 0) || (!st.multiSource() && st.dstInfo.Exists && !st.previewSameTarget())) {
+		// The comparison of old and new files needs more room than a pane has.
+		dialog.Area, dialog.Width = image.Rectangle{}, ui.scaleInterfaceDp(620)
+	}
+	return dialog.Layout(gtx, &st.backdropClick, func(gtx layout.Context) layout.Dimensions {
+		return ui.layoutFileMoveDialogBody(th, gtx, st)
 	})
 }
 
 func (ui *UI) layoutFileMoveDialogBody(th *material.Theme, gtx layout.Context, st *fileMoveState) layout.Dimensions {
-	hoverActionKey := ""
-	if !st.running && st.cancelClick.Hovered() {
-		hoverActionKey = "cancel"
-	}
-	if !st.running && st.confirmClick.Hovered() {
-		hoverActionKey = "confirm"
-	}
-	st.actionsAnim.setHover(hoverActionKey, gtx.Now)
-	hoverCancel, hoverAnimCancel := st.actionsAnim.hoverFill(gtx.Now, "cancel")
-	hoverConfirm, hoverAnimConfirm := st.actionsAnim.hoverFill(gtx.Now, "confirm")
-	pulseCancel, pulseAnimCancel := st.actionsAnim.pulseFill(gtx.Now, "cancel")
-	pulseConfirm, pulseAnimConfirm := st.actionsAnim.pulseFill(gtx.Now, "confirm")
-	if hoverAnimCancel || hoverAnimConfirm || pulseAnimCancel || pulseAnimConfirm {
-		gtx.Execute(op.InvalidateCmd{})
-	}
-
-	meta := formatCopyPathInfo(st.srcInfo)
-	sameTarget := st.previewSameTarget()
-	showTargetDiff := st.dstInfo.Exists && !sameTarget && !st.multiSource()
+	colors := kit.Colors()
+	style := ui.dialogStyle(th)
+	title, source := "Rename / Move", "Move"
 	if st.multiSource() {
-		meta = ""
-		if st.dstInfo.Exists {
-			meta = "dst: " + formatCopyPathInfo(st.dstInfo)
-		}
+		title = "Move"
 	}
-	if st.dstInfo.Exists && !sameTarget && !st.multiSource() {
-		meta = "dst exists: " + formatCopyPathInfo(st.dstInfo)
+	confirm, running := st.actionLabels()
+	status := ""
+	switch {
+	case st.running:
+		source, confirm = "Moving", running
+	case st.multiSource() && st.conflictCount > 0:
+		status = fmt.Sprintf("%d existing %s will be overwritten.", st.conflictCount, pluralizeFileDestinations(st.conflictCount))
+	case st.conflictCount > 0 || st.dstInfo.Exists && !st.previewSameTarget():
+		status = "Destination for " + strings.ToLower(confirm) + " already exists."
 	}
-	sourceLabel := "Move"
-	if st.running {
-		sourceLabel = "Moving"
-	}
-
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
-				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					titleText := "Rename / Move"
-					if st.multiSource() {
-						titleText = "Move"
-					}
-					title := material.Body1(th, titleText)
-					title.Font.Typeface = ui.interfaceTypeface()
-					title.Font.Weight = font.Bold
-					title.TextSize = ui.scaleDialogFontSize(12)
-					title.Color = txtColor
-					return title.Layout(gtx)
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return ui.layoutFlatCloseButton(gtx, &st.closeClick, false)
-				}),
-			)
-		}),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(5)}.Layout),
-		layout.Rigid(layoutDialogHorizontalDivider),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(7)}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return ui.layoutFileOpTextRow(th, gtx, sourceLabel, st.sourceOperationSummary(), txtColor)
-		}),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(3)}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return ui.layoutFileOpRow(th, gtx, "To", func(gtx layout.Context) layout.Dimensions {
-				if st.running {
-					lbl := material.Body2(th, st.dstPath)
-					lbl.Font.Typeface = ui.interfaceTypeface()
-					lbl.TextSize = ui.fileOpDialogTextSize()
-					lbl.Color = txtColor
-					lbl.MaxLines = 1
-					lbl.Truncator = "…"
-					return fillFlatBox(
-						gtx,
-						color.NRGBA{R: 24, G: 24, B: 24, A: 255},
-						color.NRGBA{R: 255, G: 255, B: 255, A: 20},
-						func(gtx layout.Context) layout.Dimensions {
-							return layout.Inset{Left: unit.Dp(4), Right: unit.Dp(4), Top: unit.Dp(2), Bottom: unit.Dp(2)}.Layout(gtx, lbl.Layout)
-						},
-					)
-				}
-				ed := material.Editor(th, &st.dstEdit, "")
-				ed.Font.Typeface = ui.interfaceTypeface()
-				ed.TextSize = ui.fileOpDialogTextSize()
-				ed.Color = txtColor
-				ed.HintColor = hintColor
-				return ui.layoutEditorWithContextMenu(th, gtx, "filemove-dst", &st.dstEdit, true, func(gtx layout.Context) layout.Dimensions {
-					return layoutNeutralEditorBox(gtx, st.focus == fileMoveDialogFocusDestination, true, ed.Layout)
-				})
-			})
-		}),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(6)}.Layout),
+	return style.Column(gtx, title, &st.closeClick,
+		style.Actions(&st.actionsAnim,
+			st.actionVisualState(fileMoveDialogActionCancel).action("cancel", "Cancel", &st.cancelClick, st.running),
+			st.actionVisualState(fileMoveDialogActionConfirm).action("confirm", confirm, &st.confirmClick, st.running),
+		),
+		ui.fileOpText(th, source, st.sourceOperationSummary(), colors.Text),
+		kit.Gap(kit.SpaceS),
+		ui.fileOpPath(th, "To", "filemove-dst", &st.dstEdit, st.focus == fileMoveDialogFocusDestination, st.running, st.dstPath),
+		kit.Gap(kit.SpaceM),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			gtx = fileOpDialogReserveFooter(gtx)
-			if st.multiSource() {
+			switch {
+			case st.multiSource():
 				return ui.layoutFileOverwriteConflicts(th, gtx, st.conflicts, st.conflictCount, &st.conflictList)
-			}
-			if showTargetDiff {
+			case st.dstInfo.Exists && !st.previewSameTarget():
 				return ui.layoutFileOverwriteDiffInfo(th, gtx, "Target Details", st.srcInfo, st.dstInfo)
 			}
-			if meta == "" {
+			details := formatCopyPathInfo(st.srcInfo)
+			if details == "" {
 				return layout.Dimensions{}
 			}
-			return ui.layoutFileOpTextRow(th, gtx, "Details", meta, color.NRGBA{R: 184, G: 184, B: 184, A: 255})
+			return ui.layoutFileOpTextRow(th, gtx, "Details", details, colors.TextMuted)
 		}),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(7)}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			if st.lastErr == "" {
-				actionLabel, runningLabel := st.actionLabels()
-				if !st.running && ((!st.dstInfo.Exists || sameTarget) && st.conflictCount == 0) {
-					return layout.Dimensions{}
-				}
-				if st.running {
-					return ui.layoutFileOpTextRow(th, gtx, "Status", runningLabel, hintColor)
-				}
-				status := "Destination for " + strings.ToLower(actionLabel) + " already exists."
-				if st.multiSource() && st.conflictCount > 0 {
-					status = fmt.Sprintf("%d existing %s will be overwritten.", st.conflictCount, pluralizeFileDestinations(st.conflictCount))
-				}
-				lbl := material.Caption(th, status)
-				lbl.Font.Typeface = ui.interfaceTypeface()
-				lbl.TextSize = ui.scaleDialogFontSize(9)
-				lbl.Color = color.NRGBA{R: 196, G: 196, B: 196, A: 255}
-				lbl.MaxLines = 2
-				return lbl.Layout(gtx)
-			}
-			lbl := material.Caption(th, st.lastErr)
-			lbl.Font.Typeface = ui.interfaceTypeface()
-			lbl.TextSize = ui.scaleDialogFontSize(9)
-			lbl.Color = color.NRGBA{R: 220, G: 140, B: 140, A: 255}
-			lbl.MaxLines = 2
-			return lbl.Layout(gtx)
-		}),
-		layout.Rigid(layoutDialogHorizontalDivider),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(7)}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				label, runningLabel := st.actionLabels()
-				if st.running {
-					label = runningLabel
-				}
-				return ui.layoutDialogActionPair(
-					th, gtx,
-					&st.cancelClick, "Cancel", hoverCancel, pulseCancel, st.running,
-					&st.confirmClick, label, hoverConfirm, pulseConfirm, st.running,
-					st.actionVisualState(fileMoveDialogActionCancel),
-					st.actionVisualState(fileMoveDialogActionConfirm),
-				)
-			})
-		}),
+		kit.When(st.lastErr == "" && status != "", kit.SpaceM, style.Label(status, kit.CaptionSize, colors.TextMuted).Layout),
+		kit.When(st.lastErr != "", kit.SpaceM, style.Error(st.lastErr).Layout),
 	)
 }
 

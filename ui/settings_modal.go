@@ -7,6 +7,8 @@ import (
 	"fmt"
 	resources "hexone"
 	"hexone/fm"
+	"hexone/shells"
+	"hexone/ui/kit"
 	uitheme "hexone/ui/theme"
 	"hexone/ui/widget/table"
 	"image"
@@ -58,19 +60,13 @@ type settingsModalState struct {
 	popupFocusKind   settingsPopupKeyboardKind
 	popupFocusIndex  int
 	popupFocusAction settingsPopupKeyboardAction
-	navPrevTab       string
-	navAnimAt        time.Time
-	navHoverKey      string
-	navHoverPrev     string
-	navHoverAt       time.Time
-	navPulseKey      string
-	navPulseAt       time.Time
+	nav              kit.Choice
 
 	colorScopePaneClick          widget.Clickable
 	colorScopeViewerClick        widget.Clickable
 	colorScopeFilenameClick      widget.Clickable
 	colorScope                   string
-	colorScopeAnim               settingsChoiceAnim
+	colorScopeAnim               kit.Choice
 	colorCategoryClick           widget.Clickable
 	colorBgPickerClick           widget.Clickable
 	colorTextPickerClick         widget.Clickable
@@ -79,7 +75,7 @@ type settingsModalState struct {
 	colorCategoryOpen            bool
 	colorCategoryOpenedAt        time.Time
 	colorCategoryHoverID         string
-	colorCategoryHoverAnim       segmentedAnimState
+	colorCategoryHoverAnim       kit.Anim
 	colorPickerOpen              bool
 	colorPickerTarget            string
 	colorPickerBase              string
@@ -97,6 +93,12 @@ type settingsModalState struct {
 	colorCategory                string
 	colorOptionClicks            []widget.Clickable
 	colorSwatchClicks            []widget.Clickable
+	colorTheme                   string
+	colorThemeAnim               kit.Choice
+	colorThemeDarkClick          widget.Clickable
+	colorThemeMediumClick        widget.Clickable
+	colorThemeLightClick         widget.Clickable
+	colorThemeResetClick         widget.Clickable
 	colorPaneBackground          string
 	colorPaneText                string
 	colorHover                   string
@@ -123,31 +125,31 @@ type settingsModalState struct {
 	viewerPreviewMode            string
 	viewerPreviewFileClick       widget.Clickable
 	viewerPreviewHexClick        widget.Clickable
-	viewerPreviewModeAnim        settingsChoiceAnim
+	viewerPreviewModeAnim        kit.Choice
 	filenameDefaultText          string
 	filenameDefaultTextEdit      widget.Editor
 	filenameDefaultIcon          string
 	filenameDefaultTarget        string
-	filenameDefaultTargetAnim    settingsChoiceAnim
+	filenameDefaultTargetAnim    kit.Choice
 	filenameDefaultIconClick     widget.Clickable
 	filenameDefaultTextPicker    widget.Clickable
 	filenameIconPickerOpen       bool
 	filenameIconPickerTarget     string
 	filenameIconSwatchClicks     []widget.Clickable
 	filenameRuleMode             string
-	filenameRuleModeAnim         settingsChoiceAnim
+	filenameRuleModeAnim         kit.Choice
 	filenameRuleModeAgeClick     widget.Clickable
 	filenameRuleModePermClick    widget.Clickable
 	filenameRuleModeExtClick     widget.Clickable
 	filenameRuleModeSizeClick    widget.Clickable
 	filenameAgeOffsetEdit        widget.Editor
 	filenameAgeUnit              string
-	filenameAgeUnitAnim          settingsChoiceAnim
+	filenameAgeUnitAnim          kit.Choice
 	filenameAgeUnitClicks        [4]widget.Clickable
 	filenameAgeTextEdit          widget.Editor
 	filenameAgeIcon              string
 	filenameAgeTarget            string
-	filenameAgeTargetAnim        settingsChoiceAnim
+	filenameAgeTargetAnim        kit.Choice
 	filenameAgeTargetClicks      [3]widget.Clickable
 	filenameAgeIconClick         widget.Clickable
 	filenameAgeTextPicker        widget.Clickable
@@ -163,7 +165,7 @@ type settingsModalState struct {
 	filenameAgeInfoText          string
 	filenamePermEdit             widget.Editor
 	filenamePermMatch            string
-	filenamePermMatchAnim        settingsChoiceAnim
+	filenamePermMatchAnim        kit.Choice
 	filenamePermMatchClicks      [4]widget.Clickable
 	filenamePermChecks           [9]widget.Bool
 	filenamePermPickerOpen       bool
@@ -171,7 +173,7 @@ type settingsModalState struct {
 	filenamePermTextEdit         widget.Editor
 	filenamePermIcon             string
 	filenamePermTarget           string
-	filenamePermTargetAnim       settingsChoiceAnim
+	filenamePermTargetAnim       kit.Choice
 	filenamePermTargetClicks     [3]widget.Clickable
 	filenamePermIconClick        widget.Clickable
 	filenamePermTextPicker       widget.Clickable
@@ -202,10 +204,10 @@ type settingsModalState struct {
 	filenameExtInfoText          string
 	filenameSizeEdit             widget.Editor
 	filenameSizeMatch            string
-	filenameSizeMatchAnim        settingsChoiceAnim
+	filenameSizeMatchAnim        kit.Choice
 	filenameSizeMatchClicks      [2]widget.Clickable
 	filenameSizeUnit             string
-	filenameSizeUnitAnim         settingsChoiceAnim
+	filenameSizeUnitAnim         kit.Choice
 	filenameSizeUnitClicks       [5]widget.Clickable
 	filenameSizeTextEdit         widget.Editor
 	filenameSizeIcon             string
@@ -223,9 +225,9 @@ type settingsModalState struct {
 	filenameSizeInfoText         string
 	viewCommandEdit              widget.Editor
 	viewShellEdit                widget.Editor
-	viewShellOptions             []terminalShellOption
+	viewShellOptions             []shells.Option
 	viewShellClicks              []widget.Clickable
-	viewShellAnim                settingsChoiceAnim
+	viewShellAnim                kit.Choice
 	viewRemoteSearchCommandEdit  widget.Editor
 	interfaceFontFamily          string
 	currentDirFontFamily         string
@@ -245,7 +247,7 @@ type settingsModalState struct {
 	paneSizeWeight               string
 	paneDateWeight               string
 	paneSettingsMode             string
-	paneSettingsModeAnim         settingsChoiceAnim
+	paneSettingsModeAnim         kit.Choice
 	paneSettingsFullClick        widget.Clickable
 	paneSettingsBriefClick       widget.Clickable
 	paneSettingsOtherClick       widget.Clickable
@@ -257,12 +259,12 @@ type settingsModalState struct {
 	paneBriefCharsHelpClick      widget.Clickable
 	paneShowPermissions          bool
 	panePermissionFormat         string
-	panePermissionFormatAnim     settingsChoiceAnim
+	panePermissionFormatAnim     kit.Choice
 	panePermissionFormatClicks   [4]widget.Clickable
 	paneDatePreset               string
 	paneTimePreset               string
-	paneDatePresetAnim           settingsChoiceAnim
-	paneTimePresetAnim           settingsChoiceAnim
+	paneDatePresetAnim           kit.Choice
+	paneTimePresetAnim           kit.Choice
 	paneDatePresetClicks         [4]widget.Clickable
 	paneTimePresetClicks         [4]widget.Clickable
 	paneDateFormatEdit           widget.Editor
@@ -279,17 +281,17 @@ type settingsModalState struct {
 	tabsFontFamilyClicks         []widget.Clickable
 	viewFontFamilyClicks         []widget.Clickable
 	terminalFontFamilyClicks     []widget.Clickable
-	interfaceFontPickerAnim      settingsChoiceAnim
-	currentDirFontPickerAnim     settingsChoiceAnim
-	paneFontPickerAnim           settingsChoiceAnim
-	tabsFontPickerAnim           settingsChoiceAnim
-	viewFontPickerAnim           settingsChoiceAnim
-	terminalFontPickerAnim       settingsChoiceAnim
-	paneFileWeightAnim           settingsChoiceAnim
-	paneDirWeightAnim            settingsChoiceAnim
-	panePermissionsWeightAnim    settingsChoiceAnim
-	paneSizeWeightAnim           settingsChoiceAnim
-	paneDateWeightAnim           settingsChoiceAnim
+	interfaceFontPickerAnim      kit.Choice
+	currentDirFontPickerAnim     kit.Choice
+	paneFontPickerAnim           kit.Choice
+	tabsFontPickerAnim           kit.Choice
+	viewFontPickerAnim           kit.Choice
+	terminalFontPickerAnim       kit.Choice
+	paneFileWeightAnim           kit.Choice
+	paneDirWeightAnim            kit.Choice
+	panePermissionsWeightAnim    kit.Choice
+	paneSizeWeightAnim           kit.Choice
+	paneDateWeightAnim           kit.Choice
 	paneFileWeightClicks         [2]widget.Clickable
 	paneDirWeightClicks          [2]widget.Clickable
 	panePermissionsWeightClicks  [2]widget.Clickable
@@ -306,7 +308,7 @@ type settingsModalState struct {
 	generalUseTrash              widget.Bool
 	generalDeleteWithoutConfirm  widget.Bool
 	generalCompletionSound       string
-	generalCompletionSoundAnim   settingsChoiceAnim
+	generalCompletionSoundAnim   kit.Choice
 	generalCompletionSoundClicks [3]widget.Clickable
 	statusBarEnabledBool         widget.Bool
 	statusBarHideInFullBool      widget.Bool
@@ -316,7 +318,7 @@ type settingsModalState struct {
 	// permission-format picker also carries; the picker lives in the Status bar
 	// tab (layoutSettingsPaneStatusBarTab).
 	statusBarDateFormat        string
-	statusBarDateFormatAnim    settingsChoiceAnim
+	statusBarDateFormatAnim    kit.Choice
 	statusBarDateFormatClicks  [4]widget.Clickable
 	paneSettingsStatusBarClick widget.Clickable
 	viewSmoothScrollingBool    widget.Bool
@@ -371,12 +373,8 @@ type settingsModalState struct {
 	viewAssocLookupExt         string
 	viewAssocEditingExt        string
 
-	footerFocus     settingsFooterAction
-	footerHoverKey  string
-	footerHoverPrev string
-	footerHoverAt   time.Time
-	footerPulseKey  string
-	footerPulseAt   time.Time
+	footerFocus settingsFooterAction
+	footer      kit.Anim
 
 	configEdit       widget.Editor
 	configPathSelect widget.Selectable
@@ -400,13 +398,6 @@ const (
 	settingsFontSizeMin  float32 = 6
 	settingsFontSizeStep float32 = 1
 )
-
-type settingsChoiceAnim struct {
-	prev    string
-	hasPrev bool
-	at      time.Time
-	anim    segmentedAnimState
-}
 
 type viewerAssociationProgram struct {
 	AppPath    string
@@ -498,7 +489,7 @@ func settingsColorHiveHex(q, r, radius int) string {
 	// A tint field matches the reference palette: each ray owns one hue,
 	// while every step away from white has a deliberately different tint.
 	amount := math.Pow(float64(distance)/float64(radius), 0.82)
-	return fm.FormatHexColor(mixNRGBA(
+	return fm.FormatHexColor(kit.Mix(
 		color.NRGBA{R: 255, G: 255, B: 255, A: 255},
 		outer,
 		float32(amount),
@@ -542,9 +533,9 @@ func settingsColorShade(baseHex string, value float32) string {
 	}
 	value = max(float32(0), min(float32(1), value))
 	if value <= 0.5 {
-		return fm.FormatHexColor(mixNRGBA(color.NRGBA{A: 255}, base, value*2))
+		return fm.FormatHexColor(kit.Mix(color.NRGBA{A: 255}, base, value*2))
 	}
-	return fm.FormatHexColor(mixNRGBA(base, color.NRGBA{R: 255, G: 255, B: 255, A: 255}, (value-0.5)*2))
+	return fm.FormatHexColor(kit.Mix(base, color.NRGBA{R: 255, G: 255, B: 255, A: 255}, (value-0.5)*2))
 }
 
 func absInt(value int) int {
@@ -635,7 +626,7 @@ func (ui *UI) openSettingsModal() {
 		st.configEdit.SingleLine = false
 		st.configEdit.Submit = false
 	}
-	st.viewShellOptions = terminalDetectedShellOptions()
+	st.viewShellOptions = shells.Options()
 	st.loadFromConfig(ui.fmCfg)
 	st.keyFocus.focusKeyboard()
 	st.normalizeKeyboardFocus()
@@ -660,32 +651,11 @@ func (st *settingsModalState) loadFromConfig(cfg *fm.Config) {
 	default:
 		st.colorScope = "panes"
 	}
-	st.colorPaneBackground = cfg.Colors.FilePaneBackground
-	st.colorPaneText = cfg.Colors.FilePaneText
-	st.colorHover = cfg.Colors.Hover
-	st.colorHoverText = cfg.Colors.HoverText
-	st.colorPopupHover = cfg.Colors.PopupHover
-	st.colorPopupHoverText = cfg.Colors.PopupHoverText
-	st.colorSelection = cfg.Colors.Selection
-	st.colorSelectionText = cfg.Colors.SelectionText
-	st.colorSelectedFiles = cfg.Colors.SelectedFiles
-	st.colorSelectedFilesText = cfg.Colors.SelectedFilesText
-	st.colorFocusedSelected = cfg.Colors.FocusedSelected
-	st.colorFocusedSelectedText = cfg.Colors.FocusedSelectedText
-	st.colorCurrentDir = cfg.Colors.CurrentDirBg
-	st.colorCurrentDirText = cfg.Colors.CurrentDirText
-	st.colorScrollbarThumb = cfg.Colors.ScrollbarThumb
-	st.colorScrollbarTrack = cfg.Colors.ScrollbarTrack
-	st.colorViewerBackground = cfg.Viewer.Background
-	st.colorViewerText = cfg.Viewer.Text
-	st.colorViewerSelection = cfg.Viewer.Selection
-	st.colorViewerHexSelection = cfg.Viewer.HexSelection
-	st.colorViewerHexOffsetText = cfg.Viewer.HexOffsetText
-	st.colorViewerHexBytesText = cfg.Viewer.HexBytesText
-	st.colorViewerHexASCIIText = cfg.Viewer.HexASCIIText
+	st.loadThemeColors(cfg)
+	st.colorThemeAnim = kit.Choice{}
 	if st.viewerPreviewMode != "file" && st.viewerPreviewMode != "hex" {
 		st.viewerPreviewMode = "file"
-		st.viewerPreviewModeAnim = settingsChoiceAnim{}
+		st.viewerPreviewModeAnim = kit.Choice{}
 	}
 	st.loadFilenameColorsFromConfig(cfg)
 	st.colorCategory = normalizeSettingsColorCategory(st.colorScope, st.colorCategory)
@@ -693,7 +663,7 @@ func (st *settingsModalState) loadFromConfig(cfg *fm.Config) {
 	st.colorCategoryOpen = false
 	st.colorCategoryOpenedAt = time.Time{}
 	st.colorCategoryHoverID = ""
-	st.colorCategoryHoverAnim = segmentedAnimState{}
+	st.colorCategoryHoverAnim = kit.Anim{}
 	st.colorPickerOpen = false
 	st.colorPickerTarget = ""
 	st.colorPickerBase = ""
@@ -702,7 +672,7 @@ func (st *settingsModalState) loadFromConfig(cfg *fm.Config) {
 	st.filenameIconPickerTarget = ""
 	st.viewCommandEdit.SetText(cfg.Viewer.Command)
 	st.viewShellEdit.SetText(normalizeViewerShellInput(cfg.Viewer.Shell))
-	st.viewShellAnim = settingsChoiceAnim{}
+	st.viewShellAnim = kit.Choice{}
 	st.viewRemoteSearchCommandEdit.SetText(fm.NormalizeViewerRemoteSearchCommand(cfg.Viewer.RemoteSearchCommand))
 	st.interfaceFontFamily = cfg.Interface.Typeface
 	st.currentDirFontFamily = cfg.CurrentDir.Typeface
@@ -722,34 +692,34 @@ func (st *settingsModalState) loadFromConfig(cfg *fm.Config) {
 	st.paneSizeWeight = fm.NormalizeFontWeight(cfg.General.SizeWeight, fm.FontWeightRegular)
 	st.paneDateWeight = fm.NormalizeFontWeight(cfg.General.DateWeight, fm.FontWeightRegular)
 	st.paneSettingsMode = normalizeSettingsPaneMode(st.paneSettingsMode)
-	st.paneSettingsModeAnim = settingsChoiceAnim{}
+	st.paneSettingsModeAnim = kit.Choice{}
 	st.paneFullChars = settingsNormalizePaneChars(cfg.Columns.NameChars, 20)
 	st.paneBriefChars = settingsNormalizePaneChars(cfg.Columns.BriefChars, 16)
 	st.paneShowPermissions = cfg.Columns.ShowPermissions
 	st.panePermissionFormat = settingsNormalizePermissionFormat(cfg.Columns.PermissionFormat)
-	st.panePermissionFormatAnim = settingsChoiceAnim{}
+	st.panePermissionFormatAnim = kit.Choice{}
 	st.loadPaneDateFormat(cfg.DateFormats)
 	st.terminalAcceleratedKeysBool.Value = cfg.Terminal.AcceleratedKeys
 	st.terminalPreviewStart, st.terminalPreviewEnd = fm.NormalizeTerminalPreviewRange(cfg.Terminal.PreviewStart, cfg.Terminal.PreviewEnd)
 	st.viewPreviewStart, st.viewPreviewEnd = fm.NormalizeViewerPreviewRange(cfg.Viewer.PreviewStart, cfg.Viewer.PreviewEnd)
 	st.viewHexPreviewRows = fm.NormalizeViewerHexPreviewRows(cfg.Viewer.HexPreviewRows)
-	st.interfaceFontPickerAnim = settingsChoiceAnim{}
-	st.paneFontPickerAnim = settingsChoiceAnim{}
-	st.tabsFontPickerAnim = settingsChoiceAnim{}
-	st.viewFontPickerAnim = settingsChoiceAnim{}
-	st.terminalFontPickerAnim = settingsChoiceAnim{}
-	st.paneFileWeightAnim = settingsChoiceAnim{}
-	st.paneDirWeightAnim = settingsChoiceAnim{}
-	st.panePermissionsWeightAnim = settingsChoiceAnim{}
-	st.paneSizeWeightAnim = settingsChoiceAnim{}
-	st.paneDateWeightAnim = settingsChoiceAnim{}
+	st.interfaceFontPickerAnim = kit.Choice{}
+	st.paneFontPickerAnim = kit.Choice{}
+	st.tabsFontPickerAnim = kit.Choice{}
+	st.viewFontPickerAnim = kit.Choice{}
+	st.terminalFontPickerAnim = kit.Choice{}
+	st.paneFileWeightAnim = kit.Choice{}
+	st.paneDirWeightAnim = kit.Choice{}
+	st.panePermissionsWeightAnim = kit.Choice{}
+	st.paneSizeWeightAnim = kit.Choice{}
+	st.paneDateWeightAnim = kit.Choice{}
 	st.generalDimInactiveBool.Value = cfg.General.DimInactivePanes
 	st.generalFavoritesNewTabBool.Value = cfg.General.OpenFavoritesInNewTab
 	st.generalWheelMovesSelection.Value = cfg.General.WheelMovesSelection
 	st.generalUseTrash.Value = cfg.General.UseTrash
 	st.generalDeleteWithoutConfirm.Value = cfg.General.DeleteWithoutConfirm
 	st.generalCompletionSound = fm.NormalizeCompletionSound(cfg.General.CompletionSound)
-	st.generalCompletionSoundAnim = settingsChoiceAnim{}
+	st.generalCompletionSoundAnim = kit.Choice{}
 	st.statusBarEnabledBool.Value = cfg.StatusBar.Enabled
 	st.statusBarHideInFullBool.Value = cfg.StatusBar.HideInFull
 	// Cleared first: loadFromConfig also runs after a save and on every reopen,
@@ -761,7 +731,7 @@ func (st *settingsModalState) loadFromConfig(cfg *fm.Config) {
 		st.statusBarFieldBools[field].Value = true
 	}
 	st.statusBarDateFormat = fm.NormalizeStatusBarDateFormat(cfg.StatusBar.DateFormat)
-	st.statusBarDateFormatAnim = settingsChoiceAnim{}
+	st.statusBarDateFormatAnim = kit.Choice{}
 	st.viewSmoothScrollingBool.Value = cfg.Viewer.SmoothScrolling
 	st.viewShowLineNumbersBool.Value = cfg.Viewer.ShowLineNumbers
 	st.viewHideFunctionBarBool.Value = cfg.Viewer.HideFunctionBarWhenOpen
@@ -1114,7 +1084,7 @@ func (st *settingsModalState) setColorScope(next string, now time.Time) {
 	if st == nil || next == "" || st.colorScope == next {
 		return
 	}
-	st.colorScopeAnim.setValue(&st.colorScope, next, now)
+	st.colorScopeAnim.Set(&st.colorScope, next, now)
 	st.colorCategory = normalizeSettingsColorCategory(st.colorScope, st.colorCategory)
 	st.closeSettingsPopupsExcept("")
 	st.syncColorEditors()
@@ -1128,7 +1098,7 @@ func (st *settingsModalState) openColorCategoryPopup(now time.Time) {
 	st.colorCategoryOpen = true
 	st.colorCategoryOpenedAt = now
 	st.colorCategoryHoverID = ""
-	st.colorCategoryHoverAnim = segmentedAnimState{}
+	st.colorCategoryHoverAnim = kit.Anim{}
 }
 
 func (st *settingsModalState) closeColorCategoryPopup() {
@@ -1138,7 +1108,7 @@ func (st *settingsModalState) closeColorCategoryPopup() {
 	st.colorCategoryOpen = false
 	st.colorCategoryOpenedAt = time.Time{}
 	st.colorCategoryHoverID = ""
-	st.colorCategoryHoverAnim = segmentedAnimState{}
+	st.colorCategoryHoverAnim = kit.Anim{}
 }
 
 func (st *settingsModalState) toggleColorPicker(target string) {
@@ -2658,8 +2628,7 @@ func (st *settingsModalState) setActiveTab(next string, now time.Time) {
 	if st == nil || next == "" || st.activeTab == next {
 		return
 	}
-	st.navPrevTab = st.activeTab
-	st.navAnimAt = now
+	st.nav.From(st.activeTab, now)
 	st.activeTab = next
 	st.closeSettingsPopupsExcept("")
 }
@@ -2688,25 +2657,6 @@ func settingsShiftTab(key string, step int) string {
 	return settingsTabOrder[idx]
 }
 
-func (st *settingsModalState) tabPosition(now time.Time) (float32, bool) {
-	if st == nil {
-		return 0, false
-	}
-	current := float32(settingsTabIndex(st.activeTab))
-	if st.navPrevTab == "" || st.navAnimAt.IsZero() || st.navPrevTab == st.activeTab {
-		return current, false
-	}
-	elapsed := now.Sub(st.navAnimAt)
-	if elapsed >= toolbarAnimDur {
-		st.navPrevTab = ""
-		st.navAnimAt = time.Time{}
-		return current, false
-	}
-	prev := float32(settingsTabIndex(st.navPrevTab))
-	t := smoothstep01(clamp01(float32(elapsed) / float32(toolbarAnimDur)))
-	return prev + (current-prev)*t, true
-}
-
 func (st *settingsModalState) stepActiveTab(step int, now time.Time) bool {
 	if st == nil {
 		return false
@@ -2716,7 +2666,7 @@ func (st *settingsModalState) stepActiveTab(step int, now time.Time) bool {
 		return false
 	}
 	st.setActiveTab(next, now)
-	st.setPulse(next, now)
+	st.nav.SetPulse(next, now)
 	return true
 }
 
@@ -2753,9 +2703,9 @@ func settingsViewerRowLabel(ui *UI, th *material.Theme, txt string, enabled bool
 		lbl := material.Caption(th, txt)
 		lbl.Font.Typeface = ui.interfaceTypeface()
 		lbl.TextSize = ui.scaleModalFontSize(9)
-		lbl.Color = hintColor
+		lbl.Color = kit.Colors().TextHint
 		if !enabled {
-			lbl.Color = color.NRGBA{R: 102, G: 102, B: 102, A: 255}
+			lbl.Color = kit.Colors().TextDisabled
 		}
 		return lbl.Layout(gtx)
 	}
@@ -2779,69 +2729,53 @@ func settingsScrollbarStyle(th *material.Theme, state *widget.Scrollbar) materia
 	style := material.Scrollbar(th, state)
 	style.Track.MajorPadding = unit.Dp(1)
 	style.Track.MinorPadding = unit.Dp(1)
-	style.Track.Color = color.NRGBA{R: 255, G: 255, B: 255, A: 10}
+	style.Track.Color = kit.Colors().ScrollTrack
 	style.Indicator.MinorWidth = unit.Dp(7)
 	style.Indicator.CornerRadius = unit.Dp(4)
-	style.Indicator.Color = color.NRGBA{R: 136, G: 149, B: 170, A: 168}
-	style.Indicator.HoverColor = color.NRGBA{R: 182, G: 198, B: 225, A: 232}
+	style.Indicator.Color = kit.Colors().ScrollThumb
+	style.Indicator.HoverColor = kit.Colors().ScrollThumbHover
 	return style
 }
 
 func viewerSettingsSectionStyleFor(kind string) viewerSettingsSectionStyle {
+	colors := kit.Colors()
+	var hue color.NRGBA
 	switch kind {
 	case "p1":
-		return viewerSettingsSectionStyle{
-			Fill:        color.NRGBA{R: 32, G: 26, B: 18, A: 255},
-			Border:      color.NRGBA{R: 214, G: 164, B: 88, A: 74},
-			BadgeFill:   color.NRGBA{R: 82, G: 58, B: 24, A: 255},
-			BadgeBorder: color.NRGBA{R: 233, G: 188, B: 114, A: 112},
-			BadgeText:   color.NRGBA{R: 248, G: 220, B: 170, A: 255},
-		}
+		hue = colors.Hue.Amber
 	case "p2":
-		return viewerSettingsSectionStyle{
-			Fill:        color.NRGBA{R: 18, G: 24, B: 34, A: 255},
-			Border:      color.NRGBA{R: 102, G: 146, B: 224, A: 74},
-			BadgeFill:   color.NRGBA{R: 30, G: 50, B: 86, A: 255},
-			BadgeBorder: color.NRGBA{R: 130, G: 175, B: 240, A: 112},
-			BadgeText:   color.NRGBA{R: 196, G: 221, B: 255, A: 255},
-		}
+		hue = colors.Hue.Blue
 	case "p3":
-		return viewerSettingsSectionStyle{
-			Fill:        color.NRGBA{R: 22, G: 25, B: 30, A: 255},
-			Border:      color.NRGBA{R: 140, G: 156, B: 180, A: 62},
-			BadgeFill:   color.NRGBA{R: 46, G: 52, B: 62, A: 255},
-			BadgeBorder: color.NRGBA{R: 174, G: 190, B: 214, A: 104},
-			BadgeText:   color.NRGBA{R: 220, G: 228, B: 239, A: 255},
-		}
+		hue = colors.Info
 	default:
-		return viewerSettingsSectionStyle{
-			Fill:        color.NRGBA{R: 22, G: 22, B: 24, A: 255},
-			Border:      color.NRGBA{R: 255, G: 255, B: 255, A: 22},
-			BadgeFill:   color.NRGBA{R: 42, G: 44, B: 50, A: 255},
-			BadgeBorder: color.NRGBA{R: 255, G: 255, B: 255, A: 34},
-			BadgeText:   color.NRGBA{R: 216, G: 220, B: 227, A: 255},
-		}
+		hue = colors.Hue.Grey
+	}
+	fill, border, text := viewerSettingsBadgeSurface(hue)
+	return viewerSettingsSectionStyle{
+		Fill:        kit.Mix(colors.Panel, hue, 0.05),
+		Border:      kit.WithAlpha(hue, 74),
+		BadgeFill:   fill,
+		BadgeBorder: border,
+		BadgeText:   text,
 	}
 }
 
 func viewerSettingsBadgeSurface(accent color.NRGBA) (fill, border, text color.NRGBA) {
+	colors := kit.Colors()
 	if accent.A == 0 {
-		accent = color.NRGBA{R: 176, G: 188, B: 204, A: 255}
+		accent = colors.Hue.Grey
 	}
-	fill = mixNRGBA(color.NRGBA{R: 30, G: 34, B: 40, A: 255}, accent, 0.22)
-	fill.A = 255
-	border = accent
-	border.A = 112
-	text = mixNRGBA(color.NRGBA{R: 222, G: 228, B: 236, A: 255}, accent, 0.48)
-	text.A = 255
-	return fill, border, text
+	accent.A = 255
+	fill = kit.Mix(colors.Panel, accent, 0.16)
+	text = kit.Mix(colors.TextStrong, accent, 0.3)
+	return fill, kit.WithAlpha(accent, 112), text
 }
 
 func (ui *UI) layoutSettingsViewerBadge(th *material.Theme, gtx layout.Context, label string, fill, border, fg color.NRGBA) layout.Dimensions {
 	if label == "" {
 		return layout.Dimensions{}
 	}
-	return fillFlatBox(gtx, fill, border, func(gtx layout.Context) layout.Dimensions {
+	return kit.FillFlat(gtx, fill, border, func(gtx layout.Context) layout.Dimensions {
 		return layout.Inset{Left: unit.Dp(7), Right: unit.Dp(7), Top: unit.Dp(2), Bottom: unit.Dp(2)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			lbl := material.Caption(th, label)
 			lbl.Font.Typeface = ui.interfaceTypeface()
@@ -2850,13 +2784,13 @@ func (ui *UI) layoutSettingsViewerBadge(th *material.Theme, gtx layout.Context, 
 			lbl.Color = fg
 			lbl.MaxLines = 1
 			lbl.Truncator = "..."
-			return layoutVCenteredLabel(gtx, lbl)
+			return kit.CenteredLabel(gtx, lbl)
 		})
 	})
 }
 
 func (ui *UI) layoutSettingsViewerCard(th *material.Theme, gtx layout.Context, style viewerSettingsSectionStyle, badge, title, note, status string, statusColor color.NRGBA, body layout.Widget) layout.Dimensions {
-	return fillFlatBox(gtx, style.Fill, style.Border, func(gtx layout.Context) layout.Dimensions {
+	return kit.FillFlat(gtx, style.Fill, style.Border, func(gtx layout.Context) layout.Dimensions {
 		return layout.UniformInset(unit.Dp(8)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			children := []layout.FlexChild{
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -2870,10 +2804,10 @@ func (ui *UI) layoutSettingsViewerCard(th *material.Theme, gtx layout.Context, s
 							lbl.Font.Typeface = ui.interfaceTypeface()
 							lbl.Font.Weight = font.Medium
 							lbl.TextSize = ui.scaleModalFontSize(10)
-							lbl.Color = txtColor
+							lbl.Color = kit.Colors().Text
 							lbl.MaxLines = 1
 							lbl.Truncator = "..."
-							return layoutVCenteredLabel(gtx, lbl)
+							return kit.CenteredLabel(gtx, lbl)
 						}),
 					)
 				}),
@@ -2891,10 +2825,10 @@ func (ui *UI) layoutSettingsViewerCard(th *material.Theme, gtx layout.Context, s
 							lbl.Font.Typeface = ui.interfaceTypeface()
 							lbl.Font.Weight = font.Medium
 							lbl.TextSize = ui.scaleModalFontSize(10)
-							lbl.Color = txtColor
+							lbl.Color = kit.Colors().Text
 							lbl.MaxLines = 1
 							lbl.Truncator = "..."
-							return layoutVCenteredLabel(gtx, lbl)
+							return kit.CenteredLabel(gtx, lbl)
 						}),
 						layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -2910,7 +2844,7 @@ func (ui *UI) layoutSettingsViewerCard(th *material.Theme, gtx layout.Context, s
 						lbl := material.Caption(th, note)
 						lbl.Font.Typeface = ui.interfaceTypeface()
 						lbl.TextSize = ui.scaleModalFontSize(9)
-						lbl.Color = mixNRGBA(hintColor, style.BadgeText, 0.18)
+						lbl.Color = kit.Mix(kit.Colors().TextHint, style.BadgeText, 0.18)
 						lbl.MaxLines = 1
 						lbl.Truncator = "..."
 						return lbl.Layout(gtx)
@@ -2928,223 +2862,6 @@ func (ui *UI) layoutSettingsViewerCard(th *material.Theme, gtx layout.Context, s
 	})
 }
 
-func (st *settingsModalState) tabFill(now time.Time, key string) (float32, bool) {
-	if st == nil || key == "" {
-		return 0, false
-	}
-	if st.navPrevTab == "" || st.navAnimAt.IsZero() || st.navPrevTab == st.activeTab {
-		if key == st.activeTab {
-			return 1, false
-		}
-		return 0, false
-	}
-	elapsed := now.Sub(st.navAnimAt)
-	if elapsed >= toolbarAnimDur {
-		st.navPrevTab = ""
-		st.navAnimAt = time.Time{}
-		if key == st.activeTab {
-			return 1, false
-		}
-		return 0, false
-	}
-	t := smoothstep01(float32(elapsed) / float32(toolbarAnimDur))
-	if key == st.activeTab {
-		return t, true
-	}
-	if key == st.navPrevTab {
-		return 1 - t, true
-	}
-	return 0, true
-}
-
-func (st *settingsModalState) setHover(key string, now time.Time) {
-	if st == nil || st.navHoverKey == key {
-		return
-	}
-	st.navHoverPrev = st.navHoverKey
-	st.navHoverKey = key
-	st.navHoverAt = now
-}
-
-func (st *settingsModalState) hoverFill(now time.Time, key string) (float32, bool) {
-	if st == nil || key == "" {
-		return 0, false
-	}
-	if st.navHoverAt.IsZero() || st.navHoverPrev == st.navHoverKey {
-		if st.navHoverKey == key {
-			return 1, false
-		}
-		return 0, false
-	}
-	elapsed := now.Sub(st.navHoverAt)
-	if elapsed >= toolbarHoverDur {
-		st.navHoverPrev = ""
-		st.navHoverAt = time.Time{}
-		if st.navHoverKey == key {
-			return 1, false
-		}
-		return 0, false
-	}
-	t := clamp01(float32(elapsed) / float32(toolbarHoverDur))
-	if key == st.navHoverKey {
-		return t, true
-	}
-	if key == st.navHoverPrev {
-		return 1 - t, true
-	}
-	return 0, true
-}
-
-func (st *settingsModalState) setPulse(key string, now time.Time) {
-	if st == nil || key == "" {
-		return
-	}
-	st.navPulseKey = key
-	st.navPulseAt = now
-}
-
-func (st *settingsModalState) pulseFill(now time.Time, key string) (float32, bool) {
-	if st == nil || key == "" || st.navPulseKey != key || st.navPulseAt.IsZero() {
-		return 0, false
-	}
-	elapsed := now.Sub(st.navPulseAt)
-	if elapsed >= toolbarClickDur {
-		st.navPulseKey = ""
-		st.navPulseAt = time.Time{}
-		return 0, false
-	}
-	t := clamp01(float32(elapsed) / float32(toolbarClickDur))
-	return 1 - t, true
-}
-
-func (st *settingsChoiceAnim) setValue(current *string, next string, now time.Time) {
-	if st == nil || current == nil || *current == next {
-		return
-	}
-	st.prev = *current
-	st.hasPrev = true
-	st.at = now
-	*current = next
-}
-
-func (st *settingsChoiceAnim) fill(now time.Time, current, key string) (float32, bool) {
-	if st == nil {
-		return 0, false
-	}
-	if !st.hasPrev || st.at.IsZero() || st.prev == current {
-		if key == current {
-			return 1, false
-		}
-		return 0, false
-	}
-	elapsed := now.Sub(st.at)
-	if elapsed >= toolbarAnimDur {
-		st.prev = ""
-		st.hasPrev = false
-		st.at = time.Time{}
-		if key == current {
-			return 1, false
-		}
-		return 0, false
-	}
-	t := smoothstep01(clamp01(float32(elapsed) / float32(toolbarAnimDur)))
-	if key == current {
-		return t, true
-	}
-	if key == st.prev {
-		return 1 - t, true
-	}
-	return 0, true
-}
-
-func (st *settingsChoiceAnim) position(now time.Time, current string, keys []string) (float32, bool) {
-	if len(keys) == 0 {
-		return 0, false
-	}
-	idxOf := func(target string) int {
-		for i, key := range keys {
-			if key == target {
-				return i
-			}
-		}
-		return 0
-	}
-	currentIdx := float32(idxOf(current))
-	if st == nil || !st.hasPrev || st.at.IsZero() || st.prev == current {
-		return currentIdx, false
-	}
-	elapsed := now.Sub(st.at)
-	if elapsed >= toolbarAnimDur {
-		st.prev = ""
-		st.hasPrev = false
-		st.at = time.Time{}
-		return currentIdx, false
-	}
-	prevIdx := float32(idxOf(st.prev))
-	t := smoothstep01(clamp01(float32(elapsed) / float32(toolbarAnimDur)))
-	return prevIdx + (currentIdx-prevIdx)*t, true
-}
-
-func (st *settingsModalState) setFooterHover(key string, now time.Time) {
-	if st == nil || st.footerHoverKey == key {
-		return
-	}
-	st.footerHoverPrev = st.footerHoverKey
-	st.footerHoverKey = key
-	st.footerHoverAt = now
-}
-
-func (st *settingsModalState) footerHoverFill(now time.Time, key string) (float32, bool) {
-	if st == nil || key == "" {
-		return 0, false
-	}
-	if st.footerHoverAt.IsZero() || st.footerHoverPrev == st.footerHoverKey {
-		if st.footerHoverKey == key {
-			return 1, false
-		}
-		return 0, false
-	}
-	elapsed := now.Sub(st.footerHoverAt)
-	if elapsed >= toolbarHoverDur {
-		st.footerHoverPrev = ""
-		st.footerHoverAt = time.Time{}
-		if st.footerHoverKey == key {
-			return 1, false
-		}
-		return 0, false
-	}
-	t := clamp01(float32(elapsed) / float32(toolbarHoverDur))
-	if key == st.footerHoverKey {
-		return t, true
-	}
-	if key == st.footerHoverPrev {
-		return 1 - t, true
-	}
-	return 0, true
-}
-
-func (st *settingsModalState) setFooterPulse(key string, now time.Time) {
-	if st == nil || key == "" {
-		return
-	}
-	st.footerPulseKey = key
-	st.footerPulseAt = now
-}
-
-func (st *settingsModalState) footerPulseFill(now time.Time, key string) (float32, bool) {
-	if st == nil || key == "" || st.footerPulseKey != key || st.footerPulseAt.IsZero() {
-		return 0, false
-	}
-	elapsed := now.Sub(st.footerPulseAt)
-	if elapsed >= toolbarClickDur {
-		st.footerPulseKey = ""
-		st.footerPulseAt = time.Time{}
-		return 0, false
-	}
-	t := clamp01(float32(elapsed) / float32(toolbarClickDur))
-	return 1 - t, true
-}
-
 func (ui *UI) saveSettingsModal(now time.Time) error {
 	st := ui.settingsModal
 	if st == nil {
@@ -3154,12 +2871,12 @@ func (ui *UI) saveSettingsModal(now time.Time) error {
 		return err
 	}
 	if st.activeTab == "config" && st.configEdit.Text() != st.baselineConfig {
-		next := fm.DefaultConfig()
 		raw := strings.TrimSpace(st.configEdit.Text())
 		if raw == "" {
 			return fmt.Errorf("config yaml is empty")
 		}
-		if err := yaml.Unmarshal([]byte(raw), next); err != nil {
+		next, err := fm.DecodeConfig([]byte(raw))
+		if err != nil {
 			return fmt.Errorf("invalid config yaml: %w", err)
 		}
 		ui.fmCfg = next
@@ -3171,6 +2888,7 @@ func (ui *UI) saveSettingsModal(now time.Time) error {
 		return nil
 	}
 
+	ui.fmCfg.Colors.Theme = fm.NormalizeTheme(st.colorTheme)
 	if c, ok := fm.ParseHexColor(strings.TrimSpace(st.colorPaneBackground)); !ok {
 		return fmt.Errorf("pane background color must use #RRGGBB")
 	} else {
@@ -3678,11 +3396,11 @@ func (ui *UI) layoutSettingsModal(th *material.Theme, gtx layout.Context) layout
 			}
 			switch action {
 			case settingsFooterActionCancel:
-				st.setFooterPulse("cancel", gtx.Now)
+				st.footer.SetPulse("cancel", gtx.Now)
 				ui.closeSettingsModal()
 				return layout.Dimensions{}
 			default:
-				st.setFooterPulse("save", gtx.Now)
+				st.footer.SetPulse("save", gtx.Now)
 				if err := ui.saveSettingsModal(gtx.Now); err != nil {
 					st.errText = err.Error()
 				} else {
@@ -3703,14 +3421,14 @@ func (ui *UI) layoutSettingsModal(th *material.Theme, gtx layout.Context) layout
 	if st.cancelClick.Clicked(gtx) {
 		st.footerFocus = settingsFooterActionCancel
 		st.setKeyboardFocus(settingsKeyboardFocusFooter)
-		st.setFooterPulse("cancel", gtx.Now)
+		st.footer.SetPulse("cancel", gtx.Now)
 		ui.closeSettingsModal()
 		return layout.Dimensions{}
 	}
 	if st.saveClick.Clicked(gtx) {
 		st.footerFocus = settingsFooterActionSave
 		st.setKeyboardFocus(settingsKeyboardFocusFooter)
-		st.setFooterPulse("save", gtx.Now)
+		st.footer.SetPulse("save", gtx.Now)
 		if err := ui.saveSettingsModal(gtx.Now); err != nil {
 			st.errText = err.Error()
 		} else {
@@ -3721,117 +3439,55 @@ func (ui *UI) layoutSettingsModal(th *material.Theme, gtx layout.Context) layout
 	if st.tabGeneralClick.Clicked(gtx) {
 		st.setKeyboardFocus(settingsKeyboardFocusNav)
 		st.setActiveTab("general", gtx.Now)
-		st.setPulse("general", gtx.Now)
+		st.nav.SetPulse("general", gtx.Now)
 	}
 	if st.tabFontsClick.Clicked(gtx) {
 		st.setKeyboardFocus(settingsKeyboardFocusNav)
 		st.setActiveTab("fonts", gtx.Now)
-		st.setPulse("fonts", gtx.Now)
+		st.nav.SetPulse("fonts", gtx.Now)
 	}
 	if st.tabTerminalClick.Clicked(gtx) {
 		st.setKeyboardFocus(settingsKeyboardFocusNav)
 		st.setActiveTab("terminal", gtx.Now)
-		st.setPulse("terminal", gtx.Now)
+		st.nav.SetPulse("terminal", gtx.Now)
 	}
 	if st.tabColorsClick.Clicked(gtx) {
 		st.setKeyboardFocus(settingsKeyboardFocusNav)
 		st.setActiveTab("colors", gtx.Now)
-		st.setPulse("colors", gtx.Now)
+		st.nav.SetPulse("colors", gtx.Now)
 	}
 	if st.tabViewerClick.Clicked(gtx) {
 		st.setKeyboardFocus(settingsKeyboardFocusNav)
 		st.setActiveTab("viewer", gtx.Now)
-		st.setPulse("viewer", gtx.Now)
+		st.nav.SetPulse("viewer", gtx.Now)
 	}
 	if st.tabAssocClick.Clicked(gtx) {
 		st.setKeyboardFocus(settingsKeyboardFocusNav)
 		st.setActiveTab("associations", gtx.Now)
-		st.setPulse("associations", gtx.Now)
+		st.nav.SetPulse("associations", gtx.Now)
 	}
 	if st.tabConfigClick.Clicked(gtx) {
 		st.setKeyboardFocus(settingsKeyboardFocusNav)
 		st.setActiveTab("config", gtx.Now)
-		st.setPulse("config", gtx.Now)
+		st.nav.SetPulse("config", gtx.Now)
 	}
 	st.normalizeKeyboardFocus()
-	dims := st.backdropClick.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		defer clip.Rect(image.Rectangle{Max: gtx.Constraints.Max}).Push(gtx.Ops).Pop()
-		paint.FillShape(gtx.Ops, color.NRGBA{A: 140}, clip.Rect(image.Rectangle{Max: gtx.Constraints.Max}).Op())
-
-		width := gtx.Dp(unit.Dp(760))
-		maxW := gtx.Constraints.Max.X - gtx.Dp(unit.Dp(20))
-		maxH := gtx.Constraints.Max.Y - gtx.Dp(unit.Dp(20))
-		height := responsiveModalHeight(gtx, maxH)
-		if width > maxW {
-			width = maxW
-		}
-		if width < 520 {
-			width = 520
-		}
-
-		m := op.Record(gtx.Ops)
-		card := fixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
-			return fixedHeight(gtx, height, func(gtx layout.Context) layout.Dimensions {
-				return fillRoundedBox(
-					gtx,
-					gtx.Dp(unit.Dp(filePaneOverlayCornerDp)),
-					color.NRGBA{R: 20, G: 20, B: 20, A: 252},
-					color.NRGBA{R: 255, G: 255, B: 255, A: 18},
-					func(gtx layout.Context) layout.Dimensions {
-						return layout.UniformInset(unit.Dp(8)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-							dims := layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-									return ui.layoutSettingsModalHeader(th, gtx, st)
-								}),
-								layout.Rigid(layout.Spacer{Height: unit.Dp(7)}.Layout),
-								layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-									return ui.layoutSettingsModalBody(th, gtx, st)
-								}),
-								layout.Rigid(layout.Spacer{Height: unit.Dp(8)}.Layout),
-								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-									return ui.layoutSettingsModalFooter(th, gtx, st)
-								}),
-							)
-							ui.applySettingsNavCursor(gtx, st)
-							return dims
-						})
-					},
-				)
-			})
-		})
-		call := m.Stop()
-
-		x := (gtx.Constraints.Max.X - card.Size.X) / 2
-		y := (gtx.Constraints.Max.Y - card.Size.Y) / 2
-		if x < 0 {
-			x = 0
-		}
-		if y < 0 {
-			y = 0
-		}
-		offset := op.Offset(image.Pt(x, y)).Push(gtx.Ops)
-		call.Add(gtx.Ops)
-		offset.Pop()
-		return layout.Dimensions{Size: gtx.Constraints.Max}
+	dims := kit.Dialog{Width: 760, MinWidth: 520, Height: responsiveModalHeight(gtx, gtx.Constraints.Max.Y-2*gtx.Dp(kit.DialogMargin))}.Layout(gtx, &st.backdropClick, func(gtx layout.Context) layout.Dimensions {
+		style := ui.settingsStyle(th)
+		return style.Column(gtx, "Global Settings", &st.closeClick,
+			style.Actions(&st.footer,
+				st.footerActionVisualState(settingsFooterActionCancel).action("cancel", "Cancel", &st.cancelClick, false),
+				st.footerActionVisualState(settingsFooterActionSave).action("save", st.saveLabel(), &st.saveClick, false),
+			),
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				return ui.layoutSettingsModalBody(th, gtx, st)
+			}),
+			kit.When(st.errText != "", kit.SpaceS, style.Error(st.errText).Layout),
+		)
 	})
 	ui.handleSettingsPopupOutsideClick(gtx, st)
 	ui.registerSettingsPopupGlobalPointer(gtx, st)
 	return dims
-}
-
-func (ui *UI) applySettingsNavCursor(gtx layout.Context, st *settingsModalState) {
-	if ui == nil || st == nil {
-		return
-	}
-	if st.tabViewerClick.Hovered() ||
-		st.tabAssocClick.Hovered() ||
-		st.tabColorsClick.Hovered() ||
-		st.tabGeneralClick.Hovered() ||
-		st.tabFontsClick.Hovered() ||
-		st.tabTerminalClick.Hovered() ||
-		st.tabConfigClick.Hovered() {
-		pointer.CursorPointer.Add(gtx.Ops)
-	}
 }
 
 func responsiveModalHeight(gtx layout.Context, available int) int {
@@ -3849,205 +3505,15 @@ func responsiveModalHeight(gtx layout.Context, available int) int {
 	return height
 }
 
-func (ui *UI) layoutSettingsModalHeader(th *material.Theme, gtx layout.Context, st *settingsModalState) layout.Dimensions {
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
-				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					lbl := material.Body1(th, "Global Settings")
-					lbl.Font.Typeface = ui.interfaceTypeface()
-					lbl.Font.Weight = font.Bold
-					lbl.TextSize = ui.scaleModalFontSize(12)
-					lbl.Color = txtColor
-					return lbl.Layout(gtx)
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return ui.layoutFlatCloseButton(gtx, &st.closeClick, false)
-				}),
-			)
-		}),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(5)}.Layout),
-		layout.Rigid(layoutDialogHorizontalDivider),
-	)
-}
-
-func layoutSettingsNavSeparator(gtx layout.Context) layout.Dimensions {
-	h := gtx.Dp(unit.Dp(1))
-	if h < 1 {
-		h = 1
-	}
-	w := gtx.Constraints.Max.X
-	if w < 1 {
-		w = 1
-	}
-	paint.FillShape(gtx.Ops, color.NRGBA{R: 255, G: 255, B: 255, A: 22}, clip.Rect(image.Rect(0, 0, w, h)).Op())
-	return layout.Dimensions{Size: image.Pt(w, h)}
-}
-
-func (ui *UI) layoutSettingsNavSliderSegment(th *material.Theme, gtx layout.Context, c *widget.Clickable, label string, activeFill, hoverFill, pulseFill, focusFill float32, stripH int) layout.Dimensions {
-	if c == nil {
-		return layout.Dimensions{}
-	}
-	dims := fixedHeight(gtx, stripH, func(gtx layout.Context) layout.Dimensions {
-		return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			activeFill = clamp01(activeFill)
-			hoverFill = clamp01(hoverFill)
-			pulseFill = clamp01(pulseFill)
-			focusFill = clamp01(focusFill)
-			if c.Pressed() && pulseFill < 0.5 {
-				pulseFill = 0.5
-			}
-
-			bg := color.NRGBA{}
-			bg = mixNRGBA(bg, color.NRGBA{R: 255, G: 255, B: 255, A: 10}, hoverFill*(1-activeFill))
-			bg = mixNRGBA(bg, color.NRGBA{R: 255, G: 255, B: 255, A: 18}, pulseFill*0.25)
-			bg = mixNRGBA(bg, color.NRGBA{R: 212, G: 196, B: 164, A: 28}, focusFill*0.4)
-
-			fg := mixNRGBA(txtColor, color.NRGBA{R: 238, G: 238, B: 238, A: 255}, clamp01(activeFill*0.8+0.12))
-			fg = mixNRGBA(fg, color.NRGBA{R: 232, G: 232, B: 232, A: 255}, hoverFill*0.75)
-			fg = mixNRGBA(fg, color.NRGBA{R: 246, G: 246, B: 246, A: 255}, pulseFill*0.25)
-			fg = mixNRGBA(fg, color.NRGBA{R: 248, G: 242, B: 228, A: 255}, focusFill*0.22)
-
-			dims := fillBgExact(gtx, bg, func(gtx layout.Context) layout.Dimensions {
-				return layout.Inset{Left: unit.Dp(10), Right: unit.Dp(10)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					lbl := material.Body2(th, label)
-					lbl.Font.Typeface = ui.interfaceTypeface()
-					lbl.Font.Weight = font.Medium
-					lbl.TextSize = ui.scaleModalFontSize(10)
-					lbl.Color = fg
-					lbl.MaxLines = 1
-					lbl.Alignment = text.Middle
-					return layoutVCenteredLabel(gtx, lbl)
-				})
-			})
-			if focusFill > 0 && dims.Size.X > 0 && dims.Size.Y > 0 {
-				accentW := gtx.Dp(unit.Dp(2))
-				if accentW < 1 {
-					accentW = 1
-				}
-				paint.FillShape(gtx.Ops, color.NRGBA{R: 228, G: 206, B: 162, A: uint8(72 + 64*focusFill)}, clip.Rect(image.Rect(0, 0, accentW, dims.Size.Y)).Op())
-			}
-			return dims
-		})
-	})
-	if dims.Size.X <= 0 || dims.Size.Y <= 0 {
-		return dims
-	}
-	defer clip.Rect(image.Rectangle{Max: dims.Size}).Push(gtx.Ops).Pop()
-	pointer.CursorPointer.Add(gtx.Ops)
-	return dims
-}
-
-func (ui *UI) layoutSettingsNavTabs(th *material.Theme, gtx layout.Context, st *settingsModalState, fillViewer, fillAssoc, fillColors, fillGeneral, fillFonts, fillTerminal, fillConfig, hoverViewer, hoverAssoc, hoverColors, hoverGeneral, hoverFonts, hoverTerminal, hoverConfig, pulseViewer, pulseAssoc, pulseColors, pulseGeneral, pulseFonts, pulseTerminal, pulseConfig float32) layout.Dimensions {
-	if st == nil {
-		return layout.Dimensions{}
-	}
-	stripH := gtx.Dp(unit.Dp(30))
-	if stripH < 1 {
-		stripH = 1
-	}
-	sepH := gtx.Dp(unit.Dp(1))
-	if sepH < 1 {
-		sepH = 1
-	}
-	totalH := stripH*7 + sepH*6
-	pos, animPos := st.tabPosition(gtx.Now)
-	if animPos {
-		gtx.Execute(op.InvalidateCmd{})
-	}
-	focusGeneral := float32(0)
-	focusFonts := float32(0)
-	focusTerminal := float32(0)
-	focusViewer := float32(0)
-	focusAssoc := float32(0)
-	focusColors := float32(0)
-	focusConfig := float32(0)
-	if st.focus == settingsKeyboardFocusNav {
-		switch st.activeTab {
-		case "fonts":
-			focusFonts = 1
-		case "terminal":
-			focusTerminal = 1
-		case "viewer":
-			focusViewer = 1
-		case "associations":
-			focusAssoc = 1
-		case "colors":
-			focusColors = 1
-		case "config":
-			focusConfig = 1
-		default:
-			focusGeneral = 1
-		}
-	}
-
-	return fillBgExact(gtx, color.NRGBA{R: 24, G: 24, B: 24, A: 255}, func(gtx layout.Context) layout.Dimensions {
-		return fixedHeight(gtx, totalH, func(gtx layout.Context) layout.Dimensions {
-			w := gtx.Constraints.Max.X
-			if w < 1 {
-				w = 1
-			}
-			step := stripH + sepH
-			sliderY := int(float32(step) * pos)
-			maxSliderY := totalH - stripH
-			if maxSliderY < 0 {
-				maxSliderY = 0
-			}
-			if sliderY < 0 {
-				sliderY = 0
-			}
-			if sliderY > maxSliderY {
-				sliderY = maxSliderY
-			}
-			sliderRect := image.Rect(0, sliderY, w, sliderY+stripH)
-
-			innerClip := clip.Rect(image.Rect(0, 0, w, totalH)).Push(gtx.Ops)
-			paint.FillShape(gtx.Ops, color.NRGBA{R: 54, G: 54, B: 54, A: 255}, clip.Rect(sliderRect).Op())
-
-			dims := layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return ui.layoutSettingsNavSliderSegment(th, gtx, &st.tabGeneralClick, "File panes", fillGeneral, hoverGeneral, pulseGeneral, focusGeneral, stripH)
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return layoutSettingsNavSeparator(gtx)
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return ui.layoutSettingsNavSliderSegment(th, gtx, &st.tabFontsClick, "Fonts", fillFonts, hoverFonts, pulseFonts, focusFonts, stripH)
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return layoutSettingsNavSeparator(gtx)
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return ui.layoutSettingsNavSliderSegment(th, gtx, &st.tabColorsClick, "Colors", fillColors, hoverColors, pulseColors, focusColors, stripH)
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return layoutSettingsNavSeparator(gtx)
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return ui.layoutSettingsNavSliderSegment(th, gtx, &st.tabTerminalClick, "Terminal", fillTerminal, hoverTerminal, pulseTerminal, focusTerminal, stripH)
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return layoutSettingsNavSeparator(gtx)
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return ui.layoutSettingsNavSliderSegment(th, gtx, &st.tabViewerClick, "Viewer", fillViewer, hoverViewer, pulseViewer, focusViewer, stripH)
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return layoutSettingsNavSeparator(gtx)
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return ui.layoutSettingsNavSliderSegment(th, gtx, &st.tabAssocClick, "Associations", fillAssoc, hoverAssoc, pulseAssoc, focusAssoc, stripH)
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return layoutSettingsNavSeparator(gtx)
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return ui.layoutSettingsNavSliderSegment(th, gtx, &st.tabConfigClick, "Config", fillConfig, hoverConfig, pulseConfig, focusConfig, stripH)
-				}),
-			)
-			innerClip.Pop()
-			return dims
-		})
+func (ui *UI) layoutSettingsNavTabs(th *material.Theme, gtx layout.Context, st *settingsModalState) layout.Dimensions {
+	return ui.settingsStyle(th).Nav(gtx, &st.nav, st.activeTab, st.focus == settingsKeyboardFocusNav, []kit.Option{
+		{Key: "general", Label: "File panes", Click: &st.tabGeneralClick},
+		{Key: "fonts", Label: "Fonts", Click: &st.tabFontsClick},
+		{Key: "colors", Label: "Colors", Click: &st.tabColorsClick},
+		{Key: "terminal", Label: "Terminal", Click: &st.tabTerminalClick},
+		{Key: "viewer", Label: "Viewer", Click: &st.tabViewerClick},
+		{Key: "associations", Label: "Associations", Click: &st.tabAssocClick},
+		{Key: "config", Label: "Config", Click: &st.tabConfigClick},
 	})
 }
 
@@ -4093,14 +3559,14 @@ func (ui *UI) layoutSettingsGeneralTabContent(th *material.Theme, gtx layout.Con
 	return ui.layoutSettingsFilePaneEditor(th, gtx, st)
 }
 
-func settingsPaneWeightOptions() []terminalShellOption {
-	return []terminalShellOption{
+func settingsPaneWeightOptions() []shells.Option {
+	return []shells.Option{
 		{Key: fm.FontWeightRegular, Label: "Regular"},
 		{Key: fm.FontWeightBold, Label: "Bold"},
 	}
 }
 
-func (ui *UI) layoutSettingsPaneWeightRow(th *material.Theme, gtx layout.Context, st *settingsModalState, label string, clicks []widget.Clickable, current *string, anim *settingsChoiceAnim, focus settingsKeyboardFocus, fallback string) layout.Dimensions {
+func (ui *UI) layoutSettingsPaneWeightRow(th *material.Theme, gtx layout.Context, st *settingsModalState, label string, clicks []widget.Clickable, current *string, anim *kit.Choice, focus settingsKeyboardFocus, fallback string) layout.Dimensions {
 	if st == nil || current == nil {
 		return layout.Dimensions{}
 	}
@@ -4113,8 +3579,8 @@ func (ui *UI) layoutSettingsPaneWeightRow(th *material.Theme, gtx layout.Context
 	for i, opt := range options {
 		for clicks[i].Clicked(gtx) {
 			st.setKeyboardFocus(focus)
-			anim.setValue(current, opt.Key, gtx.Now)
-			anim.anim.setPulse(opt.Key, gtx.Now)
+			anim.Set(current, opt.Key, gtx.Now)
+			anim.SetPulse(opt.Key, gtx.Now)
 			active = opt.Key
 			st.errText = ""
 		}
@@ -4125,14 +3591,14 @@ func (ui *UI) layoutSettingsPaneWeightRow(th *material.Theme, gtx layout.Context
 	}
 	return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return fixedWidth(gtx, labelW, func(gtx layout.Context) layout.Dimensions {
+			return kit.FixedWidth(gtx, labelW, func(gtx layout.Context) layout.Dimensions {
 				lbl := material.Body2(th, label)
 				lbl.Font.Typeface = ui.interfaceTypeface()
 				lbl.Font.Weight = font.Medium
 				lbl.TextSize = ui.scaleModalFontSize(10)
-				lbl.Color = txtColor
+				lbl.Color = kit.Colors().Text
 				lbl.MaxLines = 1
-				return layoutVCenteredLabel(gtx, lbl)
+				return kit.CenteredLabel(gtx, lbl)
 			})
 		}),
 		layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
@@ -4148,7 +3614,7 @@ func (ui *UI) layoutSettingsTerminalTab(th *material.Theme, gtx layout.Context, 
 	}
 	shellOptions := st.viewShellOptions
 	if len(shellOptions) == 0 {
-		shellOptions = terminalShellOptionsFor(runtime.GOOS, terminalLookPath, nil)
+		shellOptions = shells.OptionsFor(runtime.GOOS, shells.LookPath, nil)
 	}
 	st.ensureViewShellClicks(len(shellOptions))
 	activeShell := normalizeViewerShellInput(st.viewShellEdit.Text())
@@ -4159,8 +3625,8 @@ func (ui *UI) layoutSettingsTerminalTab(th *material.Theme, gtx layout.Context, 
 		for st.viewShellClicks[i].Clicked(gtx) {
 			st.setKeyboardFocus(settingsKeyboardFocusTerminalShell)
 			current := activeShell
-			st.viewShellAnim.setValue(&current, opt.Key, gtx.Now)
-			st.viewShellAnim.anim.setPulse(opt.Key, gtx.Now)
+			st.viewShellAnim.Set(&current, opt.Key, gtx.Now)
+			st.viewShellAnim.SetPulse(opt.Key, gtx.Now)
 			st.viewShellEdit.SetText(current)
 			activeShell = current
 			st.errText = ""
@@ -4178,15 +3644,15 @@ func (ui *UI) layoutSettingsTerminalTab(th *material.Theme, gtx layout.Context, 
 			ed := material.Editor(th, &st.viewShellEdit, "auto")
 			ed.Font.Typeface = ui.interfaceTypeface()
 			ed.TextSize = ui.scaleModalFontSize(10)
-			ed.Color = txtColor
-			ed.HintColor = hintColor
+			ed.Color = kit.Colors().Text
+			ed.HintColor = kit.Colors().TextHint
 			width := gtx.Dp(unit.Dp(280))
 			if maxW := gtx.Constraints.Max.X; maxW > 0 && width > maxW {
 				width = maxW
 			}
-			dims := fixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
-				return ui.layoutEditorWithContextMenu(th, gtx, "settings-terminal-shell", &st.viewShellEdit, true, func(gtx layout.Context) layout.Dimensions {
-					return layoutNeutralEditorBox(gtx, gtx.Focused(&st.viewShellEdit), true, ed.Layout)
+			dims := kit.FixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
+				return ui.layoutEditorWithContextMenu(gtx, "settings-terminal-shell", &st.viewShellEdit, true, func(gtx layout.Context) layout.Dimensions {
+					return kit.Field(gtx, gtx.Focused(&st.viewShellEdit), true, ed.Layout)
 				})
 			})
 			st.applyPendingWidgetFocus(gtx, settingsKeyboardFocusTerminalShell, &st.viewShellEdit)
@@ -4221,7 +3687,7 @@ func (ui *UI) layoutSettingsTerminalTab(th *material.Theme, gtx layout.Context, 
 			lbl := material.Caption(th, "0 is the matching line; negative values include lines before it.")
 			lbl.Font.Typeface = ui.interfaceTypeface()
 			lbl.TextSize = ui.scaleModalFontSize(9)
-			lbl.Color = hintColor
+			lbl.Color = kit.Colors().TextHint
 			return lbl.Layout(gtx)
 		}),
 	)
@@ -4233,13 +3699,13 @@ func (ui *UI) layoutSettingsPreviewOffsetControl(th *material.Theme, gtx layout.
 			lbl := material.Body2(th, label)
 			lbl.Font.Typeface = ui.interfaceTypeface()
 			lbl.TextSize = ui.scaleModalFontSize(10)
-			lbl.Color = txtColor
-			return fixedWidth(gtx, gtx.Dp(unit.Dp(44)), func(gtx layout.Context) layout.Dimensions {
-				return layoutVCenteredLabel(gtx, lbl)
+			lbl.Color = kit.Colors().Text
+			return kit.FixedWidth(gtx, gtx.Dp(unit.Dp(44)), func(gtx layout.Context) layout.Dimensions {
+				return kit.CenteredLabel(gtx, lbl)
 			})
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return fixedWidth(gtx, gtx.Dp(unit.Dp(74)), func(gtx layout.Context) layout.Dimensions {
+			return kit.FixedWidth(gtx, gtx.Dp(unit.Dp(74)), func(gtx layout.Context) layout.Dimensions {
 				return ui.layoutSettingsPreviewOffsetStepper(th, gtx, st, stepper, value, focus)
 			})
 		}),
@@ -4271,23 +3737,12 @@ func (ui *UI) layoutSettingsPreviewOffsetStepper(th *material.Theme, gtx layout.
 	if stepper.valueClick.Hovered() || stepper.upClick.Hovered() || stepper.downClick.Hovered() {
 		pointer.CursorPointer.Add(gtx.Ops)
 	}
-	return fixedHeight(gtx, height, func(gtx layout.Context) layout.Dimensions {
+	return kit.FixedHeight(gtx, height, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				return stepper.valueClick.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					bg := color.NRGBA{R: 34, G: 34, B: 34, A: 255}
-					border := color.NRGBA{R: 255, G: 255, B: 255, A: 18}
-					fg := txtColor
-					if stepper.valueClick.Hovered() {
-						bg = color.NRGBA{R: 42, G: 42, B: 42, A: 255}
-						border = color.NRGBA{R: 255, G: 255, B: 255, A: 36}
-					}
-					if focused {
-						bg = color.NRGBA{R: 48, G: 48, B: 48, A: 255}
-						border = color.NRGBA{R: 160, G: 148, B: 122, A: 190}
-						fg = color.NRGBA{R: 244, G: 238, B: 225, A: 255}
-					}
-					return fillFlatBox(gtx, bg, border, func(gtx layout.Context) layout.Dimensions {
+					bg, border, fg := kit.Control{Hovered: stepper.valueClick.Hovered(), Focused: focused}.Colors()
+					return kit.FillFlat(gtx, bg, border, func(gtx layout.Context) layout.Dimensions {
 						return layout.Inset{Left: unit.Dp(6), Right: unit.Dp(6)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 							lbl := material.Body2(th, strconv.Itoa(value))
 							lbl.Font.Typeface = ui.interfaceTypeface()
@@ -4296,23 +3751,23 @@ func (ui *UI) layoutSettingsPreviewOffsetStepper(th *material.Theme, gtx layout.
 							lbl.Color = fg
 							lbl.MaxLines = 1
 							lbl.Alignment = text.Middle
-							return layoutVCenteredLabel(gtx, lbl)
+							return kit.CenteredLabel(gtx, lbl)
 						})
 					})
 				})
 			}),
 			layout.Rigid(layout.Spacer{Width: unit.Dp(2)}.Layout),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return fixedWidth(gtx, gtx.Dp(unit.Dp(17)), func(gtx layout.Context) layout.Dimensions {
+				return kit.FixedWidth(gtx, gtx.Dp(unit.Dp(17)), func(gtx layout.Context) layout.Dimensions {
 					half := max(1, height/2)
 					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return fixedHeight(gtx, half, func(gtx layout.Context) layout.Dimensions {
+							return kit.FixedHeight(gtx, half, func(gtx layout.Context) layout.Dimensions {
 								return ui.layoutSettingsFontSizeButton(gtx, &stepper.upClick, uitheme.ArrowUpIcon(), focused)
 							})
 						}),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return fixedHeight(gtx, height-half, func(gtx layout.Context) layout.Dimensions {
+							return kit.FixedHeight(gtx, height-half, func(gtx layout.Context) layout.Dimensions {
 								return ui.layoutSettingsFontSizeButton(gtx, &stepper.downClick, uitheme.ArrowDownIcon(), focused)
 							})
 						}),
@@ -4337,14 +3792,7 @@ func (ui *UI) layoutSettingsHelpIcon(th *material.Theme, gtx layout.Context, cli
 			pointer.CursorPointer.Add(gtx.Ops)
 		}
 		rect := image.Rect(0, 0, size, size)
-		bg := color.NRGBA{R: 34, G: 36, B: 40, A: 228}
-		border := color.NRGBA{R: 255, G: 255, B: 255, A: 50}
-		fg := hintColor
-		if hovered {
-			bg = color.NRGBA{R: 50, G: 54, B: 60, A: 246}
-			border = color.NRGBA{R: 214, G: 198, B: 166, A: 138}
-			fg = color.NRGBA{R: 230, G: 224, B: 208, A: 255}
-		}
+		bg, border, fg := kit.Control{Hovered: hovered}.Colors()
 		rr := clip.UniformRRect(rect, size/2)
 		paint.FillShape(gtx.Ops, bg, rr.Op(gtx.Ops))
 		paint.FillShape(gtx.Ops, border, clip.Stroke{Path: rr.Path(gtx.Ops), Width: 1}.Op())
@@ -4378,14 +3826,13 @@ func (ui *UI) layoutSettingsHelpIcon(th *material.Theme, gtx layout.Context, cli
 }
 
 func (ui *UI) layoutSettingsHelpTooltip(th *material.Theme, gtx layout.Context, text string) layout.Dimensions {
-	bg := color.NRGBA{R: 24, G: 26, B: 30, A: 252}
-	border := color.NRGBA{R: 255, G: 255, B: 255, A: 38}
-	return fillRoundedBox(gtx, gtx.Dp(unit.Dp(6)), bg, border, func(gtx layout.Context) layout.Dimensions {
+	colors := kit.Colors()
+	return kit.FillRounded(gtx, gtx.Dp(kit.CornerDialog), colors.Note, colors.BorderStrong, func(gtx layout.Context) layout.Dimensions {
 		return layout.Inset{Left: unit.Dp(8), Right: unit.Dp(8), Top: unit.Dp(6), Bottom: unit.Dp(6)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			lbl := material.Caption(th, text)
 			lbl.Font.Typeface = ui.interfaceTypeface()
 			lbl.TextSize = ui.scaleModalFontSize(9)
-			lbl.Color = color.NRGBA{R: 214, G: 218, B: 224, A: 255}
+			lbl.Color = colors.Text
 			lbl.MaxLines = 3
 			lbl.Truncator = "..."
 			return lbl.Layout(gtx)
@@ -4393,8 +3840,8 @@ func (ui *UI) layoutSettingsHelpTooltip(th *material.Theme, gtx layout.Context, 
 	})
 }
 
-func settingsCompletionSoundOptions() []terminalShellOption {
-	return []terminalShellOption{
+func settingsCompletionSoundOptions() []shells.Option {
+	return []shells.Option{
 		{Key: fm.CompletionSoundNever, Label: "Never"},
 		{Key: fm.CompletionSoundAlways, Label: "Always"},
 		{Key: fm.CompletionSoundBackground, Label: "Background only"},
@@ -4432,38 +3879,38 @@ func (ui *UI) layoutSettingsFontsTab(th *material.Theme, gtx layout.Context, st 
 	for i, family := range bundledFamilies {
 		if st.interfaceFontFamilyClicks[i].Clicked(gtx) {
 			st.setKeyboardFocus(settingsKeyboardFocusFontsInterfaceFont)
-			st.interfaceFontPickerAnim.setValue(&st.interfaceFontFamily, family.Name, gtx.Now)
-			st.interfaceFontPickerAnim.anim.setPulse(family.Name, gtx.Now)
+			st.interfaceFontPickerAnim.Set(&st.interfaceFontFamily, family.Name, gtx.Now)
+			st.interfaceFontPickerAnim.SetPulse(family.Name, gtx.Now)
 			st.errText = ""
 		}
 		if st.currentDirFontFamilyClicks[i].Clicked(gtx) {
 			st.setKeyboardFocus(settingsKeyboardFocusFontsCurrentDirFont)
-			st.currentDirFontPickerAnim.setValue(&st.currentDirFontFamily, family.Name, gtx.Now)
-			st.currentDirFontPickerAnim.anim.setPulse(family.Name, gtx.Now)
+			st.currentDirFontPickerAnim.Set(&st.currentDirFontFamily, family.Name, gtx.Now)
+			st.currentDirFontPickerAnim.SetPulse(family.Name, gtx.Now)
 			st.errText = ""
 		}
 		if st.paneFontFamilyClicks[i].Clicked(gtx) {
 			st.setKeyboardFocus(settingsKeyboardFocusGeneralPaneFont)
-			st.paneFontPickerAnim.setValue(&st.paneFontFamily, family.Name, gtx.Now)
-			st.paneFontPickerAnim.anim.setPulse(family.Name, gtx.Now)
+			st.paneFontPickerAnim.Set(&st.paneFontFamily, family.Name, gtx.Now)
+			st.paneFontPickerAnim.SetPulse(family.Name, gtx.Now)
 			st.errText = ""
 		}
 		if st.viewFontFamilyClicks[i].Clicked(gtx) {
 			st.setKeyboardFocus(settingsKeyboardFocusGeneralViewFont)
-			st.viewFontPickerAnim.setValue(&st.viewFontFamily, family.Name, gtx.Now)
-			st.viewFontPickerAnim.anim.setPulse(family.Name, gtx.Now)
+			st.viewFontPickerAnim.Set(&st.viewFontFamily, family.Name, gtx.Now)
+			st.viewFontPickerAnim.SetPulse(family.Name, gtx.Now)
 			st.errText = ""
 		}
 		if st.tabsFontFamilyClicks[i].Clicked(gtx) {
 			st.setKeyboardFocus(settingsKeyboardFocusFontsTabsFont)
-			st.tabsFontPickerAnim.setValue(&st.tabsFontFamily, family.Name, gtx.Now)
-			st.tabsFontPickerAnim.anim.setPulse(family.Name, gtx.Now)
+			st.tabsFontPickerAnim.Set(&st.tabsFontFamily, family.Name, gtx.Now)
+			st.tabsFontPickerAnim.SetPulse(family.Name, gtx.Now)
 			st.errText = ""
 		}
 		if st.terminalFontFamilyClicks[i].Clicked(gtx) {
 			st.setKeyboardFocus(settingsKeyboardFocusFontsTerminalFont)
-			st.terminalFontPickerAnim.setValue(&st.terminalFontFamily, family.Name, gtx.Now)
-			st.terminalFontPickerAnim.anim.setPulse(family.Name, gtx.Now)
+			st.terminalFontPickerAnim.Set(&st.terminalFontFamily, family.Name, gtx.Now)
+			st.terminalFontPickerAnim.SetPulse(family.Name, gtx.Now)
 			st.errText = ""
 		}
 	}
@@ -4495,7 +3942,7 @@ func (ui *UI) layoutSettingsFontsTab(th *material.Theme, gtx layout.Context, st 
 	)
 }
 
-func (ui *UI) layoutSettingsFontRow(th *material.Theme, gtx layout.Context, st *settingsModalState, label string, families []resources.BundledFontFamily, clicks []widget.Clickable, active string, anim *settingsChoiceAnim, pickerFocused bool, stepper *settingsNumberStepperState, value float32, sizeFocus settingsKeyboardFocus) layout.Dimensions {
+func (ui *UI) layoutSettingsFontRow(th *material.Theme, gtx layout.Context, st *settingsModalState, label string, families []resources.BundledFontFamily, clicks []widget.Clickable, active string, anim *kit.Choice, pickerFocused bool, stepper *settingsNumberStepperState, value float32, sizeFocus settingsKeyboardFocus) layout.Dimensions {
 	labelW := ui.settingsFontRowLabelWidth(th, gtx)
 	sizeW := gtx.Dp(unit.Dp(74))
 	if sizeW < 62 {
@@ -4503,14 +3950,14 @@ func (ui *UI) layoutSettingsFontRow(th *material.Theme, gtx layout.Context, st *
 	}
 	return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return fixedWidth(gtx, labelW, func(gtx layout.Context) layout.Dimensions {
+			return kit.FixedWidth(gtx, labelW, func(gtx layout.Context) layout.Dimensions {
 				lbl := material.Body2(th, label)
 				lbl.Font.Typeface = ui.interfaceTypeface()
 				lbl.Font.Weight = font.Medium
 				lbl.TextSize = ui.scaleModalFontSize(10)
-				lbl.Color = txtColor
+				lbl.Color = kit.Colors().Text
 				lbl.MaxLines = 1
-				return layoutVCenteredLabel(gtx, lbl)
+				return kit.CenteredLabel(gtx, lbl)
 			})
 		}),
 		layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
@@ -4519,7 +3966,7 @@ func (ui *UI) layoutSettingsFontRow(th *material.Theme, gtx layout.Context, st *
 		}),
 		layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return fixedWidth(gtx, sizeW, func(gtx layout.Context) layout.Dimensions {
+			return kit.FixedWidth(gtx, sizeW, func(gtx layout.Context) layout.Dimensions {
 				return ui.layoutSettingsFontSizeStepper(th, gtx, st, stepper, value, sizeFocus)
 			})
 		}),
@@ -4532,7 +3979,7 @@ func (ui *UI) settingsFontRowLabelWidth(th *material.Theme, gtx layout.Context) 
 	probe.Font.Weight = font.Medium
 	probe.TextSize = ui.scaleModalFontSize(10)
 	probe.MaxLines = 1
-	width := measureLabelUnconstrained(gtx, probe).Size.X + gtx.Dp(unit.Dp(4))
+	width := kit.MeasureLabel(gtx, probe).Size.X + gtx.Dp(unit.Dp(4))
 	minWidth := gtx.Dp(unit.Dp(96))
 	if width < minWidth {
 		width = minWidth
@@ -4566,26 +4013,26 @@ func (ui *UI) layoutSettingsFontSizeStepper(th *material.Theme, gtx layout.Conte
 	if stepper.valueClick.Hovered() || stepper.upClick.Hovered() || stepper.downClick.Hovered() {
 		pointer.CursorPointer.Add(gtx.Ops)
 	}
-	return fixedHeight(gtx, height, func(gtx layout.Context) layout.Dimensions {
+	return kit.FixedHeight(gtx, height, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				return ui.layoutSettingsFontSizeValue(th, gtx, &stepper.valueClick, value, focused, textSize)
 			}),
 			layout.Rigid(layout.Spacer{Width: unit.Dp(2)}.Layout),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return fixedWidth(gtx, gtx.Dp(unit.Dp(17)), func(gtx layout.Context) layout.Dimensions {
+				return kit.FixedWidth(gtx, gtx.Dp(unit.Dp(17)), func(gtx layout.Context) layout.Dimensions {
 					half := height / 2
 					if half < 1 {
 						half = 1
 					}
 					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return fixedHeight(gtx, half, func(gtx layout.Context) layout.Dimensions {
+							return kit.FixedHeight(gtx, half, func(gtx layout.Context) layout.Dimensions {
 								return ui.layoutSettingsFontSizeButton(gtx, &stepper.upClick, uitheme.ArrowUpIcon(), focused)
 							})
 						}),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return fixedHeight(gtx, height-half, func(gtx layout.Context) layout.Dimensions {
+							return kit.FixedHeight(gtx, height-half, func(gtx layout.Context) layout.Dimensions {
 								return ui.layoutSettingsFontSizeButton(gtx, &stepper.downClick, uitheme.ArrowDownIcon(), focused)
 							})
 						}),
@@ -4598,19 +4045,8 @@ func (ui *UI) layoutSettingsFontSizeStepper(th *material.Theme, gtx layout.Conte
 
 func (ui *UI) layoutSettingsFontSizeValue(th *material.Theme, gtx layout.Context, c *widget.Clickable, value float32, focused bool, textSize unit.Sp) layout.Dimensions {
 	return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		bg := color.NRGBA{R: 34, G: 34, B: 34, A: 255}
-		border := color.NRGBA{R: 255, G: 255, B: 255, A: 18}
-		fg := txtColor
-		if c.Hovered() {
-			bg = color.NRGBA{R: 42, G: 42, B: 42, A: 255}
-			border = color.NRGBA{R: 255, G: 255, B: 255, A: 36}
-		}
-		if focused {
-			bg = color.NRGBA{R: 48, G: 48, B: 48, A: 255}
-			border = color.NRGBA{R: 160, G: 148, B: 122, A: 190}
-			fg = color.NRGBA{R: 244, G: 238, B: 225, A: 255}
-		}
-		return fillFlatBox(gtx, bg, border, func(gtx layout.Context) layout.Dimensions {
+		bg, border, fg := kit.Control{Hovered: c.Hovered(), Focused: focused}.Colors()
+		return kit.FillFlat(gtx, bg, border, func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Left: unit.Dp(6), Right: unit.Dp(6)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				lbl := material.Body2(th, formatConfigFloat(value))
 				lbl.Font.Typeface = ui.interfaceTypeface()
@@ -4619,7 +4055,7 @@ func (ui *UI) layoutSettingsFontSizeValue(th *material.Theme, gtx layout.Context
 				lbl.Color = fg
 				lbl.MaxLines = 1
 				lbl.Alignment = text.Middle
-				return layoutVCenteredLabel(gtx, lbl)
+				return kit.CenteredLabel(gtx, lbl)
 			})
 		})
 	})
@@ -4627,18 +4063,8 @@ func (ui *UI) layoutSettingsFontSizeValue(th *material.Theme, gtx layout.Context
 
 func (ui *UI) layoutSettingsFontSizeButton(gtx layout.Context, c *widget.Clickable, icon *widget.Icon, focused bool) layout.Dimensions {
 	return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		bg := color.NRGBA{R: 30, G: 30, B: 30, A: 255}
-		border := color.NRGBA{R: 255, G: 255, B: 255, A: 18}
-		iconColor := hintColor
-		if c.Hovered() {
-			bg = color.NRGBA{R: 46, G: 46, B: 46, A: 255}
-			border = color.NRGBA{R: 255, G: 255, B: 255, A: 42}
-			iconColor = txtColor
-		}
-		if focused {
-			border = mixNRGBA(border, color.NRGBA{R: 160, G: 148, B: 122, A: 210}, 0.7)
-		}
-		return fillFlatBox(gtx, bg, border, func(gtx layout.Context) layout.Dimensions {
+		bg, border, iconColor := kit.Control{Hovered: c.Hovered(), Focused: focused}.Colors()
+		return kit.FillFlat(gtx, bg, border, func(gtx layout.Context) layout.Dimensions {
 			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				size := gtx.Dp(unit.Dp(10))
 				if size < 1 {
@@ -4655,81 +4081,15 @@ func (ui *UI) layoutSettingsFontSizeButton(gtx layout.Context, c *widget.Clickab
 	})
 }
 
-func (ui *UI) layoutSettingsFontFamilyPicker(th *material.Theme, gtx layout.Context, families []resources.BundledFontFamily, clicks []widget.Clickable, active string, anim *settingsChoiceAnim, focused bool) layout.Dimensions {
-	if len(families) == 0 {
-		return layout.Dimensions{}
-	}
-	textSize := ui.scaleModalFontSize(10)
-	keys := make([]string, len(families))
-	hoverKey := ""
+// settingsChoiceHeight is the height of every strip of choices in Settings.
+const settingsChoiceHeight unit.Dp = 24
+
+func (ui *UI) layoutSettingsFontFamilyPicker(th *material.Theme, gtx layout.Context, families []resources.BundledFontFamily, clicks []widget.Clickable, active string, anim *kit.Choice, focused bool) layout.Dimensions {
+	options := make([]kit.Option, 0, len(families))
 	for i, family := range families {
-		keys[i] = family.Name
-		if i < len(clicks) && clicks[i].Hovered() {
-			hoverKey = family.Name
-		}
+		options = append(options, kit.Option{Key: family.Name, Label: settingsFontFamilyLabel(family), Face: font.Typeface(family.Name), Click: &clicks[i]})
 	}
-	if anim != nil {
-		anim.anim.setHover(hoverKey, gtx.Now)
-	}
-	pos := float32(0)
-	animating := false
-	if anim != nil {
-		pos, animating = anim.position(gtx.Now, active, keys)
-	} else {
-		for i, key := range keys {
-			if key == active {
-				pos = float32(i)
-				break
-			}
-		}
-	}
-	stripH := gtx.Dp(unit.Dp(22))
-	if stripH < 1 {
-		stripH = 1
-	}
-	specs := make([]slidingTabSpec, 0, len(families))
-	for i, family := range families {
-		activeFill := float32(0)
-		hoverFill := float32(0)
-		pulseFill := float32(0)
-		focusFill := float32(0)
-		if anim != nil {
-			activeFill, _ = anim.fill(gtx.Now, active, family.Name)
-			hoverFill, _ = anim.anim.hoverFill(gtx.Now, family.Name)
-			pulseFill, _ = anim.anim.pulseFill(gtx.Now, family.Name)
-		} else if family.Name == active {
-			activeFill = 1
-		}
-		if focused && family.Name == active {
-			focusFill = 1
-		}
-		specs = append(specs, slidingTabSpec{
-			Label:      settingsFontFamilyLabel(family),
-			Typeface:   font.Typeface(family.Name),
-			Click:      &clicks[i],
-			ActiveFill: activeFill,
-			HoverFill:  hoverFill,
-			PulseFill:  pulseFill,
-			FocusFill:  focusFill,
-		})
-	}
-	for _, family := range families {
-		if anim != nil {
-			if _, ok := anim.fill(gtx.Now, active, family.Name); ok {
-				animating = true
-			}
-			if _, ok := anim.anim.hoverFill(gtx.Now, family.Name); ok {
-				animating = true
-			}
-			if _, ok := anim.anim.pulseFill(gtx.Now, family.Name); ok {
-				animating = true
-			}
-		}
-	}
-	if animating {
-		gtx.Execute(op.InvalidateCmd{})
-	}
-	return ui.layoutSlidingTabStrip(th, gtx, stripH, pos, textSize, specs)
+	return ui.settingsStyle(th).Choose(gtx, anim, settingsChoiceHeight, kit.BodySize, active, focused, options)
 }
 
 func settingsFontFamilyLabel(family resources.BundledFontFamily) string {
@@ -4739,157 +4099,28 @@ func settingsFontFamilyLabel(family resources.BundledFontFamily) string {
 	return family.Name
 }
 
-func (ui *UI) layoutSettingsShellPicker(th *material.Theme, gtx layout.Context, options []terminalShellOption, clicks []widget.Clickable, active string, anim *settingsChoiceAnim, focused bool) layout.Dimensions {
-	if len(options) == 0 || len(clicks) < len(options) {
+// layoutSettingsShellPicker greys out under gtx.Disabled(), and the highlight
+// stays on the current value.
+func (ui *UI) layoutSettingsShellPicker(th *material.Theme, gtx layout.Context, options []shells.Option, clicks []widget.Clickable, active string, anim *kit.Choice, focused bool) layout.Dimensions {
+	if len(clicks) < len(options) {
 		return layout.Dimensions{}
 	}
-	// A picker laid out under gtx.Disabled() greys out the way
-	// layoutThemeCheckbox does when it reads the same flag: every segment is
-	// marked Disabled (the slidingTabSpec mechanism multi-rename's tab strip
-	// already uses), hover and pulse are suppressed, and the slider stays where
-	// it is so the greyed picker still shows its value. The status bar tab's
-	// date-layout picker is the first caller to lay one out disabled.
-	enabled := gtx.Enabled()
-	textSize := ui.scaleModalFontSize(10)
-	keys := make([]string, len(options))
-	hoverKey := ""
-	for i, opt := range options {
-		keys[i] = opt.Key
-		if enabled && i < len(clicks) && clicks[i].Hovered() {
-			hoverKey = opt.Key
-		}
+	choices := make([]kit.Option, 0, len(options))
+	for i, option := range options {
+		choices = append(choices, kit.Option{Key: option.Key, Label: option.Label, Click: &clicks[i]})
 	}
-	if anim != nil {
-		anim.anim.setHover(hoverKey, gtx.Now)
-	}
-	pos := float32(0)
-	animating := false
-	if anim != nil {
-		pos, animating = anim.position(gtx.Now, active, keys)
-	} else {
-		for i, key := range keys {
-			if key == active {
-				pos = float32(i)
-				break
-			}
-		}
-	}
-	stripH := gtx.Dp(unit.Dp(22))
-	if stripH < 1 {
-		stripH = 1
-	}
-	specs := make([]slidingTabSpec, 0, len(options))
-	for i, opt := range options {
-		activeFill := float32(0)
-		hoverFill := float32(0)
-		pulseFill := float32(0)
-		focusFill := float32(0)
-		if anim != nil {
-			activeFill, _ = anim.fill(gtx.Now, active, opt.Key)
-			hoverFill, _ = anim.anim.hoverFill(gtx.Now, opt.Key)
-			pulseFill, _ = anim.anim.pulseFill(gtx.Now, opt.Key)
-		} else if opt.Key == active {
-			activeFill = 1
-		}
-		if focused && opt.Key == active {
-			focusFill = 1
-		}
-		if !enabled {
-			hoverFill, pulseFill = 0, 0
-		}
-		specs = append(specs, slidingTabSpec{
-			Label:      opt.Label,
-			Click:      &clicks[i],
-			ActiveFill: activeFill,
-			HoverFill:  hoverFill,
-			PulseFill:  pulseFill,
-			FocusFill:  focusFill,
-			Disabled:   !enabled,
-		})
-	}
-	for _, opt := range options {
-		if anim != nil {
-			if _, ok := anim.fill(gtx.Now, active, opt.Key); ok {
-				animating = true
-			}
-			if _, ok := anim.anim.hoverFill(gtx.Now, opt.Key); ok {
-				animating = true
-			}
-			if _, ok := anim.anim.pulseFill(gtx.Now, opt.Key); ok {
-				animating = true
-			}
-		}
-	}
-	if animating {
-		gtx.Execute(op.InvalidateCmd{})
-	}
-	return ui.layoutSlidingTabStrip(th, gtx, stripH, pos, textSize, specs)
+	return ui.settingsStyle(th).Choose(gtx, anim, settingsChoiceHeight, kit.BodySize, active, focused, choices)
 }
 
 func (ui *UI) layoutSettingsModalBody(th *material.Theme, gtx layout.Context, st *settingsModalState) layout.Dimensions {
-	fillViewer, animViewer := st.tabFill(gtx.Now, "viewer")
-	fillAssoc, animAssoc := st.tabFill(gtx.Now, "associations")
-	fillColors, animColors := st.tabFill(gtx.Now, "colors")
-	fillGeneral, animGeneral := st.tabFill(gtx.Now, "general")
-	fillFonts, animFonts := st.tabFill(gtx.Now, "fonts")
-	fillTerminal, animTerminal := st.tabFill(gtx.Now, "terminal")
-	fillConfig, animConfig := st.tabFill(gtx.Now, "config")
-	hoverKey := ""
-	if st.tabViewerClick.Hovered() {
-		hoverKey = "viewer"
-	}
-	if st.tabAssocClick.Hovered() {
-		hoverKey = "associations"
-	}
-	if st.tabColorsClick.Hovered() {
-		hoverKey = "colors"
-	}
-	if st.tabGeneralClick.Hovered() {
-		hoverKey = "general"
-	}
-	if st.tabFontsClick.Hovered() {
-		hoverKey = "fonts"
-	}
-	if st.tabTerminalClick.Hovered() {
-		hoverKey = "terminal"
-	}
-	if st.tabConfigClick.Hovered() {
-		hoverKey = "config"
-	}
-	st.setHover(hoverKey, gtx.Now)
-	hoverViewer, hoverAnimViewer := st.hoverFill(gtx.Now, "viewer")
-	hoverAssoc, hoverAnimAssoc := st.hoverFill(gtx.Now, "associations")
-	hoverColors, hoverAnimColors := st.hoverFill(gtx.Now, "colors")
-	hoverGeneral, hoverAnimGeneral := st.hoverFill(gtx.Now, "general")
-	hoverFonts, hoverAnimFonts := st.hoverFill(gtx.Now, "fonts")
-	hoverTerminal, hoverAnimTerminal := st.hoverFill(gtx.Now, "terminal")
-	hoverConfig, hoverAnimConfig := st.hoverFill(gtx.Now, "config")
-	pulseViewer, pulseAnimViewer := st.pulseFill(gtx.Now, "viewer")
-	pulseAssoc, pulseAnimAssoc := st.pulseFill(gtx.Now, "associations")
-	pulseColors, pulseAnimColors := st.pulseFill(gtx.Now, "colors")
-	pulseGeneral, pulseAnimGeneral := st.pulseFill(gtx.Now, "general")
-	pulseFonts, pulseAnimFonts := st.pulseFill(gtx.Now, "fonts")
-	pulseTerminal, pulseAnimTerminal := st.pulseFill(gtx.Now, "terminal")
-	pulseConfig, pulseAnimConfig := st.pulseFill(gtx.Now, "config")
-	if animViewer || animAssoc || animColors || animGeneral || animFonts || animTerminal || animConfig ||
-		hoverAnimViewer || hoverAnimAssoc || hoverAnimColors || hoverAnimGeneral || hoverAnimFonts || hoverAnimTerminal || hoverAnimConfig ||
-		pulseAnimViewer || pulseAnimAssoc || pulseAnimColors || pulseAnimGeneral || pulseAnimFonts || pulseAnimTerminal || pulseAnimConfig {
-		gtx.Execute(op.InvalidateCmd{})
-	}
-
 	return layout.Flex{Axis: layout.Horizontal}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return fixedWidth(gtx, gtx.Dp(unit.Dp(146)), func(gtx layout.Context) layout.Dimensions {
-				return ui.layoutSettingsNavTabs(
-					th, gtx, st,
-					fillViewer, fillAssoc, fillColors, fillGeneral, fillFonts, fillTerminal, fillConfig,
-					hoverViewer, hoverAssoc, hoverColors, hoverGeneral, hoverFonts, hoverTerminal, hoverConfig,
-					pulseViewer, pulseAssoc, pulseColors, pulseGeneral, pulseFonts, pulseTerminal, pulseConfig,
-				)
+			return kit.FixedWidth(gtx, gtx.Dp(unit.Dp(146)), func(gtx layout.Context) layout.Dimensions {
+				return ui.layoutSettingsNavTabs(th, gtx, st)
 			})
 		}),
 		layout.Rigid(layout.Spacer{Width: unit.Dp(14)}.Layout),
-		layout.Rigid(layoutDialogVerticalDivider),
+		layout.Rigid(kit.VerticalDivider),
 		layout.Rigid(layout.Spacer{Width: unit.Dp(14)}.Layout),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			return ui.layoutSettingsTabContent(th, gtx, st, st.activeTab)
@@ -5022,26 +4253,26 @@ func (ui *UI) layoutSettingsViewerTab(th *material.Theme, gtx layout.Context, st
 	}
 
 	targetStatusText := ""
-	targetStatusColor := color.NRGBA{R: 152, G: 205, B: 152, A: 255}
+	targetStatusColor := kit.Colors().Success
 	switch {
 	case currentTargetKey == "":
 		switch {
 		case savedTargetCount > 0 && pendingTargetCount > 0:
 			targetStatusText = fmt.Sprintf("%d Saved / %d Pending", savedTargetCount, pendingTargetCount)
-			targetStatusColor = color.NRGBA{R: 222, G: 190, B: 122, A: 255}
+			targetStatusColor = kit.Colors().Warning
 		case pendingTargetCount > 0:
 			targetStatusText = fmt.Sprintf("%d Pending", pendingTargetCount)
-			targetStatusColor = color.NRGBA{R: 222, G: 190, B: 122, A: 255}
+			targetStatusColor = kit.Colors().Warning
 		case savedTargetCount > 0:
 			targetStatusText = fmt.Sprintf("%d Saved", savedTargetCount)
-			targetStatusColor = color.NRGBA{R: 174, G: 190, B: 214, A: 255}
+			targetStatusColor = kit.Colors().Info
 		}
 	case currentTargetExists:
 		if saved, ok := targetSavedByKey[currentTargetKey]; ok && saved.Command == st.viewTargetCommandEdit.Text() {
 			targetStatusText = "Saved"
 		} else {
 			targetStatusText = "Pending"
-			targetStatusColor = color.NRGBA{R: 222, G: 190, B: 122, A: 255}
+			targetStatusColor = kit.Colors().Warning
 		}
 	case currentTargetKey != "":
 		targetStatusText = "New"
@@ -5072,26 +4303,26 @@ func (ui *UI) layoutSettingsViewerTab(th *material.Theme, gtx layout.Context, st
 	}
 
 	ruleStatusText := ""
-	ruleStatusColor := color.NRGBA{R: 152, G: 205, B: 152, A: 255}
+	ruleStatusColor := kit.Colors().Success
 	switch {
 	case currentRulePattern == "":
 		switch {
 		case savedRuleCount > 0 && pendingRuleCount > 0:
 			ruleStatusText = fmt.Sprintf("%d Saved / %d Pending", savedRuleCount, pendingRuleCount)
-			ruleStatusColor = color.NRGBA{R: 222, G: 190, B: 122, A: 255}
+			ruleStatusColor = kit.Colors().Warning
 		case pendingRuleCount > 0:
 			ruleStatusText = fmt.Sprintf("%d Pending", pendingRuleCount)
-			ruleStatusColor = color.NRGBA{R: 222, G: 190, B: 122, A: 255}
+			ruleStatusColor = kit.Colors().Warning
 		case savedRuleCount > 0:
 			ruleStatusText = fmt.Sprintf("%d Saved", savedRuleCount)
-			ruleStatusColor = color.NRGBA{R: 174, G: 190, B: 214, A: 255}
+			ruleStatusColor = kit.Colors().Info
 		}
 	case currentRuleExists:
 		if saved, ok := ruleSavedByPattern[currentRulePattern]; ok && saved.Command == st.viewRuleCommandEdit.Text() {
 			ruleStatusText = "Saved"
 		} else {
 			ruleStatusText = "Pending"
-			ruleStatusColor = color.NRGBA{R: 222, G: 190, B: 122, A: 255}
+			ruleStatusColor = kit.Colors().Warning
 		}
 	case currentRulePattern != "":
 		ruleStatusText = "New"
@@ -5112,7 +4343,7 @@ func (ui *UI) layoutSettingsViewerTab(th *material.Theme, gtx layout.Context, st
 			lbl := material.Caption(th, text)
 			lbl.Font.Typeface = ui.interfaceTypeface()
 			lbl.TextSize = ui.scaleModalFontSize(9)
-			lbl.Color = color.NRGBA{R: 152, G: 205, B: 152, A: 255}
+			lbl.Color = kit.Colors().Success
 			lbl.MaxLines = maxLines
 			lbl.Truncator = truncator
 			return lbl.Layout(gtx)
@@ -5128,10 +4359,10 @@ func (ui *UI) layoutSettingsViewerTab(th *material.Theme, gtx layout.Context, st
 					ed := material.Editor(th, &st.viewRemoteSearchCommandEdit, fm.DefaultViewerRemoteSearchCommand)
 					ed.Font.Typeface = ui.interfaceTypeface()
 					ed.TextSize = ui.scaleModalFontSize(10)
-					ed.Color = txtColor
-					ed.HintColor = hintColor
-					dims := ui.layoutEditorWithContextMenu(th, gtx, "settings-view-remote-search-command", &st.viewRemoteSearchCommandEdit, true, func(gtx layout.Context) layout.Dimensions {
-						return layoutNeutralEditorBox(gtx, gtx.Focused(&st.viewRemoteSearchCommandEdit), true, ed.Layout)
+					ed.Color = kit.Colors().Text
+					ed.HintColor = kit.Colors().TextHint
+					dims := ui.layoutEditorWithContextMenu(gtx, "settings-view-remote-search-command", &st.viewRemoteSearchCommandEdit, true, func(gtx layout.Context) layout.Dimensions {
+						return kit.Field(gtx, gtx.Focused(&st.viewRemoteSearchCommandEdit), true, ed.Layout)
 					})
 					st.applyPendingWidgetFocus(gtx, settingsKeyboardFocusViewerRemoteSearch, &st.viewRemoteSearchCommandEdit)
 					return dims
@@ -5161,7 +4392,7 @@ func (ui *UI) layoutSettingsViewerTab(th *material.Theme, gtx layout.Context, st
 					lbl := material.Caption(th, "0 is the matching line; negative values include lines before it.")
 					lbl.Font.Typeface = ui.interfaceTypeface()
 					lbl.TextSize = ui.scaleModalFontSize(9)
-					lbl.Color = hintColor
+					lbl.Color = kit.Colors().TextHint
 					return lbl.Layout(gtx)
 				}),
 			)
@@ -5178,7 +4409,7 @@ func (ui *UI) layoutSettingsViewerTab(th *material.Theme, gtx layout.Context, st
 					lbl := material.Caption(th, "Fixed 12-byte rows for hex; text preview still requires actual lines.")
 					lbl.Font.Typeface = ui.interfaceTypeface()
 					lbl.TextSize = ui.scaleModalFontSize(9)
-					lbl.Color = hintColor
+					lbl.Color = kit.Colors().TextHint
 					return lbl.Layout(gtx)
 				}),
 			)
@@ -5221,10 +4452,10 @@ func (ui *UI) layoutSettingsViewerTab(th *material.Theme, gtx layout.Context, st
 								ed := material.Editor(th, &st.viewTargetKeyEdit, "/Users/me/logs/app.log")
 								ed.Font.Typeface = ui.interfaceTypeface()
 								ed.TextSize = ui.scaleModalFontSize(10)
-								ed.Color = txtColor
-								ed.HintColor = hintColor
-								dims := ui.layoutEditorWithContextMenu(th, gtx, "settings-view-target-key", &st.viewTargetKeyEdit, true, func(gtx layout.Context) layout.Dimensions {
-									return layoutNeutralEditorBox(gtx, gtx.Focused(&st.viewTargetKeyEdit), true, ed.Layout)
+								ed.Color = kit.Colors().Text
+								ed.HintColor = kit.Colors().TextHint
+								dims := ui.layoutEditorWithContextMenu(gtx, "settings-view-target-key", &st.viewTargetKeyEdit, true, func(gtx layout.Context) layout.Dimensions {
+									return kit.Field(gtx, gtx.Focused(&st.viewTargetKeyEdit), true, ed.Layout)
 								})
 								st.applyPendingWidgetFocus(gtx, settingsKeyboardFocusViewerTargetKey, &st.viewTargetKeyEdit)
 								return dims
@@ -5256,10 +4487,10 @@ func (ui *UI) layoutSettingsViewerTab(th *material.Theme, gtx layout.Context, st
 								ed := material.Editor(th, &st.viewTargetCommandEdit, "tail -n 200 -f {path}")
 								ed.Font.Typeface = ui.interfaceTypeface()
 								ed.TextSize = ui.scaleModalFontSize(10)
-								ed.Color = txtColor
-								ed.HintColor = hintColor
-								dims := ui.layoutEditorWithContextMenu(th, gtx, "settings-view-target-command", &st.viewTargetCommandEdit, true, func(gtx layout.Context) layout.Dimensions {
-									return layoutNeutralEditorBox(gtx, gtx.Focused(&st.viewTargetCommandEdit), true, ed.Layout)
+								ed.Color = kit.Colors().Text
+								ed.HintColor = kit.Colors().TextHint
+								dims := ui.layoutEditorWithContextMenu(gtx, "settings-view-target-command", &st.viewTargetCommandEdit, true, func(gtx layout.Context) layout.Dimensions {
+									return kit.Field(gtx, gtx.Focused(&st.viewTargetCommandEdit), true, ed.Layout)
 								})
 								st.applyPendingWidgetFocus(gtx, settingsKeyboardFocusViewerTargetCommand, &st.viewTargetCommandEdit)
 								return dims
@@ -5290,10 +4521,10 @@ func (ui *UI) layoutSettingsViewerTab(th *material.Theme, gtx layout.Context, st
 								ed := material.Editor(th, &st.viewRulePatternEdit, `(?i)\.log(?:\.\d+)?$`)
 								ed.Font.Typeface = ui.interfaceTypeface()
 								ed.TextSize = ui.scaleModalFontSize(10)
-								ed.Color = txtColor
-								ed.HintColor = hintColor
-								dims := ui.layoutEditorWithContextMenu(th, gtx, "settings-view-rule-pattern", &st.viewRulePatternEdit, true, func(gtx layout.Context) layout.Dimensions {
-									return layoutNeutralEditorBox(gtx, gtx.Focused(&st.viewRulePatternEdit), true, ed.Layout)
+								ed.Color = kit.Colors().Text
+								ed.HintColor = kit.Colors().TextHint
+								dims := ui.layoutEditorWithContextMenu(gtx, "settings-view-rule-pattern", &st.viewRulePatternEdit, true, func(gtx layout.Context) layout.Dimensions {
+									return kit.Field(gtx, gtx.Focused(&st.viewRulePatternEdit), true, ed.Layout)
 								})
 								st.applyPendingWidgetFocus(gtx, settingsKeyboardFocusViewerRulePattern, &st.viewRulePatternEdit)
 								return dims
@@ -5325,10 +4556,10 @@ func (ui *UI) layoutSettingsViewerTab(th *material.Theme, gtx layout.Context, st
 								ed := material.Editor(th, &st.viewRuleCommandEdit, "tail -n 200 -f {path}")
 								ed.Font.Typeface = ui.interfaceTypeface()
 								ed.TextSize = ui.scaleModalFontSize(10)
-								ed.Color = txtColor
-								ed.HintColor = hintColor
-								dims := ui.layoutEditorWithContextMenu(th, gtx, "settings-view-rule-command", &st.viewRuleCommandEdit, true, func(gtx layout.Context) layout.Dimensions {
-									return layoutNeutralEditorBox(gtx, gtx.Focused(&st.viewRuleCommandEdit), true, ed.Layout)
+								ed.Color = kit.Colors().Text
+								ed.HintColor = kit.Colors().TextHint
+								dims := ui.layoutEditorWithContextMenu(gtx, "settings-view-rule-command", &st.viewRuleCommandEdit, true, func(gtx layout.Context) layout.Dimensions {
+									return kit.Field(gtx, gtx.Focused(&st.viewRuleCommandEdit), true, ed.Layout)
 								})
 								st.applyPendingWidgetFocus(gtx, settingsKeyboardFocusViewerRuleCommand, &st.viewRuleCommandEdit)
 								return dims
@@ -5357,10 +4588,10 @@ func (ui *UI) layoutSettingsViewerTab(th *material.Theme, gtx layout.Context, st
 						ed := material.Editor(th, &st.viewCommandEdit, "cat {path}")
 						ed.Font.Typeface = ui.interfaceTypeface()
 						ed.TextSize = ui.scaleModalFontSize(10)
-						ed.Color = txtColor
-						ed.HintColor = hintColor
-						dims := ui.layoutEditorWithContextMenu(th, gtx, "settings-view-command", &st.viewCommandEdit, true, func(gtx layout.Context) layout.Dimensions {
-							return layoutNeutralEditorBox(gtx, gtx.Focused(&st.viewCommandEdit), true, ed.Layout)
+						ed.Color = kit.Colors().Text
+						ed.HintColor = kit.Colors().TextHint
+						dims := ui.layoutEditorWithContextMenu(gtx, "settings-view-command", &st.viewCommandEdit, true, func(gtx layout.Context) layout.Dimensions {
+							return kit.Field(gtx, gtx.Focused(&st.viewCommandEdit), true, ed.Layout)
 						})
 						st.applyPendingWidgetFocus(gtx, settingsKeyboardFocusViewerCommand, &st.viewCommandEdit)
 						return dims
@@ -5386,10 +4617,10 @@ func layoutSettingsPickerRowBackground(gtx layout.Context, bg color.NRGBA, row l
 		width = gtx.Constraints.Min.X
 	}
 	if width <= 0 {
-		return fillBgExact(gtx, bg, row)
+		return kit.Fill(gtx, bg, row)
 	}
-	return fixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
-		return fillBgExact(gtx, bg, row)
+	return kit.FixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
+		return kit.Fill(gtx, bg, row)
 	})
 }
 
@@ -5399,18 +4630,18 @@ func (ui *UI) layoutSettingsViewerCommandTargetPicker(th *material.Theme, gtx la
 	if gtx2.Constraints.Max.Y > maxH {
 		gtx2.Constraints.Max.Y = maxH
 	}
-	dims := fillRoundedBox(
+	dims := kit.FillRounded(
 		gtx2,
 		gtx2.Dp(unit.Dp(filePaneControlCornerDp)),
-		color.NRGBA{R: 18, G: 22, B: 30, A: 255},
-		color.NRGBA{R: 255, G: 255, B: 255, A: 18},
+		kit.Colors().Panel,
+		kit.Colors().Border,
 		func(gtx layout.Context) layout.Dimensions {
 			if len(entries) == 0 {
 				return layout.Inset{Left: unit.Dp(8), Right: unit.Dp(8), Top: unit.Dp(6), Bottom: unit.Dp(6)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					lbl := material.Caption(th, "No exact overrides")
 					lbl.Font.Typeface = ui.interfaceTypeface()
 					lbl.TextSize = ui.scaleModalFontSize(9)
-					lbl.Color = hintColor
+					lbl.Color = kit.Colors().TextHint
 					return lbl.Layout(gtx)
 				})
 			}
@@ -5426,7 +4657,7 @@ func (ui *UI) layoutSettingsViewerCommandTargetPicker(th *material.Theme, gtx la
 						lbl := material.Caption(th, fmt.Sprintf("%d matching overrides", matchCount))
 						lbl.Font.Typeface = ui.interfaceTypeface()
 						lbl.TextSize = ui.scaleModalFontSize(9)
-						lbl.Color = hintColor
+						lbl.Color = kit.Colors().TextHint
 						lbl.MaxLines = 1
 						lbl.Truncator = "..."
 						return lbl.Layout(gtx)
@@ -5455,17 +4686,7 @@ func (ui *UI) layoutSettingsViewerCommandTargetPicker(th *material.Theme, gtx la
 						}
 						selected := entry.Key == currentKey
 						hovered := click.Hovered() || removeClick.Hovered()
-						bg := color.NRGBA{A: 0}
-						if selected {
-							bg = color.NRGBA{R: 80, G: 120, B: 220, A: 45}
-							if rowFocused || removeFocused {
-								bg = color.NRGBA{R: 92, G: 132, B: 228, A: 62}
-							}
-						} else if rowFocused || removeFocused {
-							bg = color.NRGBA{R: 74, G: 108, B: 182, A: 52}
-						} else if hovered {
-							bg = color.NRGBA{R: 255, G: 255, B: 255, A: 10}
-						}
+						bg := kit.RowFill(selected, hovered, rowFocused || removeFocused)
 						return layoutSettingsPickerRowBackground(gtx, bg, func(gtx layout.Context) layout.Dimensions {
 							return layout.Inset{Left: unit.Dp(8), Right: unit.Dp(8), Top: unit.Dp(5), Bottom: unit.Dp(5)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 								displayKey := viewerCommandTargetDisplayKey(entry.Key)
@@ -5488,19 +4709,19 @@ func (ui *UI) layoutSettingsViewerCommandTargetPicker(th *material.Theme, gtx la
 													lbl.Font.Typeface = ui.interfaceTypeface()
 													lbl.Font.Weight = font.Medium
 													lbl.TextSize = ui.scaleModalFontSize(10)
-													lbl.Color = txtColor
+													lbl.Color = kit.Colors().Text
 													lbl.MaxLines = 1
 													lbl.Truncator = "..."
-													return layoutVCenteredLabel(gtx, lbl)
+													return kit.CenteredLabel(gtx, lbl)
 												}),
 												layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 													lbl := material.Caption(th, detail)
 													lbl.Font.Typeface = ui.interfaceTypeface()
 													lbl.TextSize = ui.scaleModalFontSize(8)
-													lbl.Color = hintColor
+													lbl.Color = kit.Colors().TextHint
 													lbl.MaxLines = 1
 													lbl.Truncator = "..."
-													return layoutVCenteredLabel(gtx, lbl)
+													return kit.CenteredLabel(gtx, lbl)
 												}),
 											)
 										})
@@ -5538,18 +4759,18 @@ func (ui *UI) layoutSettingsViewerCommandRulePicker(th *material.Theme, gtx layo
 	if gtx2.Constraints.Max.Y > maxH {
 		gtx2.Constraints.Max.Y = maxH
 	}
-	dims := fillRoundedBox(
+	dims := kit.FillRounded(
 		gtx2,
 		gtx2.Dp(unit.Dp(filePaneControlCornerDp)),
-		color.NRGBA{R: 18, G: 22, B: 30, A: 255},
-		color.NRGBA{R: 255, G: 255, B: 255, A: 18},
+		kit.Colors().Panel,
+		kit.Colors().Border,
 		func(gtx layout.Context) layout.Dimensions {
 			if len(rules) == 0 {
 				return layout.Inset{Left: unit.Dp(8), Right: unit.Dp(8), Top: unit.Dp(6), Bottom: unit.Dp(6)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					lbl := material.Caption(th, "No regex rules")
 					lbl.Font.Typeface = ui.interfaceTypeface()
 					lbl.TextSize = ui.scaleModalFontSize(9)
-					lbl.Color = hintColor
+					lbl.Color = kit.Colors().TextHint
 					return lbl.Layout(gtx)
 				})
 			}
@@ -5565,7 +4786,7 @@ func (ui *UI) layoutSettingsViewerCommandRulePicker(th *material.Theme, gtx layo
 						lbl := material.Caption(th, fmt.Sprintf("%d matching rules", matchCount))
 						lbl.Font.Typeface = ui.interfaceTypeface()
 						lbl.TextSize = ui.scaleModalFontSize(9)
-						lbl.Color = hintColor
+						lbl.Color = kit.Colors().TextHint
 						lbl.MaxLines = 1
 						lbl.Truncator = "..."
 						return lbl.Layout(gtx)
@@ -5594,17 +4815,7 @@ func (ui *UI) layoutSettingsViewerCommandRulePicker(th *material.Theme, gtx layo
 						}
 						selected := rule.Pattern == currentPattern
 						hovered := click.Hovered() || removeClick.Hovered()
-						bg := color.NRGBA{A: 0}
-						if selected {
-							bg = color.NRGBA{R: 80, G: 120, B: 220, A: 45}
-							if rowFocused || removeFocused {
-								bg = color.NRGBA{R: 92, G: 132, B: 228, A: 62}
-							}
-						} else if rowFocused || removeFocused {
-							bg = color.NRGBA{R: 74, G: 108, B: 182, A: 52}
-						} else if hovered {
-							bg = color.NRGBA{R: 255, G: 255, B: 255, A: 10}
-						}
+						bg := kit.RowFill(selected, hovered, rowFocused || removeFocused)
 						return layoutSettingsPickerRowBackground(gtx, bg, func(gtx layout.Context) layout.Dimensions {
 							return layout.Inset{Left: unit.Dp(8), Right: unit.Dp(8), Top: unit.Dp(5), Bottom: unit.Dp(5)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 								return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
@@ -5617,19 +4828,19 @@ func (ui *UI) layoutSettingsViewerCommandRulePicker(th *material.Theme, gtx layo
 													lbl.Font.Typeface = ui.interfaceTypeface()
 													lbl.Font.Weight = font.Medium
 													lbl.TextSize = ui.scaleModalFontSize(10)
-													lbl.Color = txtColor
+													lbl.Color = kit.Colors().Text
 													lbl.MaxLines = 1
 													lbl.Truncator = "..."
-													return layoutVCenteredLabel(gtx, lbl)
+													return kit.CenteredLabel(gtx, lbl)
 												}),
 												layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 													lbl := material.Caption(th, rule.Command)
 													lbl.Font.Typeface = ui.interfaceTypeface()
 													lbl.TextSize = ui.scaleModalFontSize(8)
-													lbl.Color = hintColor
+													lbl.Color = kit.Colors().TextHint
 													lbl.MaxLines = 1
 													lbl.Truncator = "..."
-													return layoutVCenteredLabel(gtx, lbl)
+													return kit.CenteredLabel(gtx, lbl)
 												}),
 											)
 										})
@@ -5662,99 +4873,25 @@ func (ui *UI) layoutSettingsViewerCommandRulePicker(th *material.Theme, gtx layo
 }
 
 func (ui *UI) layoutSettingsColorScopeTabs(th *material.Theme, gtx layout.Context, st *settingsModalState) layout.Dimensions {
-	keys := []string{"panes", "viewer", "filenames"}
-	if st.colorScopePaneClick.Clicked(gtx) {
-		st.setKeyboardFocus(settingsKeyboardFocusColorsScope)
-		st.colorScopeAnim.anim.setPulse("panes", gtx.Now)
-		st.setColorScope("panes", gtx.Now)
-		gtx.Execute(op.InvalidateCmd{})
+	options := []kit.Option{
+		{Key: "panes", Label: "Panes", Click: &st.colorScopePaneClick},
+		{Key: "viewer", Label: "Viewer", Click: &st.colorScopeViewerClick},
+		{Key: "filenames", Label: "Filenames", Click: &st.colorScopeFilenameClick},
 	}
-	if st.colorScopeViewerClick.Clicked(gtx) {
-		st.setKeyboardFocus(settingsKeyboardFocusColorsScope)
-		st.colorScopeAnim.anim.setPulse("viewer", gtx.Now)
-		st.setColorScope("viewer", gtx.Now)
-		gtx.Execute(op.InvalidateCmd{})
-	}
-	if st.colorScopeFilenameClick.Clicked(gtx) {
-		st.setKeyboardFocus(settingsKeyboardFocusColorsScope)
-		st.colorScopeAnim.anim.setPulse("filenames", gtx.Now)
-		st.setColorScope("filenames", gtx.Now)
-		gtx.Execute(op.InvalidateCmd{})
-	}
-	hoverKey := ""
-	if st.colorScopePaneClick.Hovered() {
-		hoverKey = "panes"
-	}
-	if st.colorScopeViewerClick.Hovered() {
-		hoverKey = "viewer"
-	}
-	if st.colorScopeFilenameClick.Hovered() {
-		hoverKey = "filenames"
-	}
-	st.colorScopeAnim.anim.setHover(hoverKey, gtx.Now)
-	fillPanes, animPanes := st.colorScopeAnim.fill(gtx.Now, st.colorScope, "panes")
-	fillViewer, animViewer := st.colorScopeAnim.fill(gtx.Now, st.colorScope, "viewer")
-	fillFilenames, animFilenames := st.colorScopeAnim.fill(gtx.Now, st.colorScope, "filenames")
-	hoverPanes, hoverAnimPanes := st.colorScopeAnim.anim.hoverFill(gtx.Now, "panes")
-	hoverViewer, hoverAnimViewer := st.colorScopeAnim.anim.hoverFill(gtx.Now, "viewer")
-	hoverFilenames, hoverAnimFilenames := st.colorScopeAnim.anim.hoverFill(gtx.Now, "filenames")
-	pulsePanes, pulseAnimPanes := st.colorScopeAnim.anim.pulseFill(gtx.Now, "panes")
-	pulseViewer, pulseAnimViewer := st.colorScopeAnim.anim.pulseFill(gtx.Now, "viewer")
-	pulseFilenames, pulseAnimFilenames := st.colorScopeAnim.anim.pulseFill(gtx.Now, "filenames")
-	pos, animPos := st.colorScopeAnim.position(gtx.Now, st.colorScope, keys)
-	focusPanes := float32(0)
-	focusViewer := float32(0)
-	focusFilenames := float32(0)
-	if st.focus == settingsKeyboardFocusColorsScope {
-		switch st.colorScope {
-		case "viewer":
-			focusViewer = 1
-		case "filenames":
-			focusFilenames = 1
-		default:
-			focusPanes = 1
+	for _, option := range options {
+		if option.Click.Clicked(gtx) {
+			st.setKeyboardFocus(settingsKeyboardFocusColorsScope)
+			st.colorScopeAnim.SetPulse(option.Key, gtx.Now)
+			st.setColorScope(option.Key, gtx.Now)
+			gtx.Execute(op.InvalidateCmd{})
 		}
 	}
-	if animPanes || animViewer || animFilenames ||
-		hoverAnimPanes || hoverAnimViewer || hoverAnimFilenames ||
-		pulseAnimPanes || pulseAnimViewer || pulseAnimFilenames || animPos {
-		gtx.Execute(op.InvalidateCmd{})
-	}
-	stripH := gtx.Dp(unit.Dp(22))
-	if stripH < 1 {
-		stripH = 1
-	}
-	return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
+	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return ui.layoutSlidingTabStrip(th, gtx, stripH, pos, ui.scaleModalFontSize(10), []slidingTabSpec{
-				{
-					Label:      "Panes",
-					Click:      &st.colorScopePaneClick,
-					ActiveFill: fillPanes,
-					HoverFill:  hoverPanes,
-					PulseFill:  pulsePanes,
-					FocusFill:  focusPanes,
-				},
-				{
-					Label:      "Viewer",
-					Click:      &st.colorScopeViewerClick,
-					ActiveFill: fillViewer,
-					HoverFill:  hoverViewer,
-					PulseFill:  pulseViewer,
-					FocusFill:  focusViewer,
-				},
-				{
-					Label:      "Filenames",
-					Click:      &st.colorScopeFilenameClick,
-					ActiveFill: fillFilenames,
-					HoverFill:  hoverFilenames,
-					PulseFill:  pulseFilenames,
-					FocusFill:  focusFilenames,
-				},
-			})
+			return ui.settingsStyle(th).Choose(gtx, &st.colorScopeAnim, settingsChoiceHeight, kit.BodySize, st.colorScope, st.focus == settingsKeyboardFocusColorsScope, options)
 		}),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-			return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, stripH+gtx.Dp(unit.Dp(2)))}
+			return layout.Dimensions{Size: gtx.Constraints.Min}
 		}),
 	)
 }
@@ -5875,12 +5012,12 @@ func (ui *UI) layoutSettingsViewerPreviewMonoCells(th *material.Theme, gtx layou
 	for _, r := range text {
 		cell := string(r)
 		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return fixedWidth(gtx, cellW, func(gtx layout.Context) layout.Dimensions {
+			return kit.FixedWidth(gtx, cellW, func(gtx layout.Context) layout.Dimensions {
 				lineGtx := gtx
 				lineGtx.Constraints.Min.Y = rowH
 				lineGtx.Constraints.Max.Y = rowH
 				lbl := ui.settingsViewerPreviewLabelStyle(th, ui.viewerMonospaceTypeface(), size, cell, fg)
-				return layoutVCenteredLabel(lineGtx, lbl)
+				return kit.CenteredLabel(lineGtx, lbl)
 			})
 		}))
 	}
@@ -5889,7 +5026,7 @@ func (ui *UI) layoutSettingsViewerPreviewMonoCells(th *material.Theme, gtx layou
 
 func (ui *UI) layoutSettingsViewerPreviewTextRow(th *material.Theme, gtx layout.Context, st *settingsModalState, theme fileViewerTheme, txt string, fg color.NRGBA, selected bool) layout.Dimensions {
 	rowH := st.previewViewerLineHeight(ui, th, gtx, false)
-	return fixedHeight(gtx, rowH, func(gtx layout.Context) layout.Dimensions {
+	return kit.FixedHeight(gtx, rowH, func(gtx layout.Context) layout.Dimensions {
 		defer clip.Rect(image.Rect(0, 0, gtx.Constraints.Max.X, rowH)).Push(gtx.Ops).Pop()
 		return layout.Stack{}.Layout(gtx,
 			layout.Expanded(func(gtx layout.Context) layout.Dimensions {
@@ -5907,7 +5044,7 @@ func (ui *UI) layoutSettingsViewerPreviewTextRow(th *material.Theme, gtx layout.
 					lineGtx.Constraints.Min.Y = rowH
 					lineGtx.Constraints.Max.Y = rowH
 					lbl := ui.settingsViewerPreviewLabelStyle(th, st.previewViewerTypeface(ui), st.previewViewerTextSize(ui), txt, fg)
-					return layoutVCenteredLabel(lineGtx, lbl)
+					return kit.CenteredLabel(lineGtx, lbl)
 				})
 			}),
 		)
@@ -5942,28 +5079,28 @@ func (ui *UI) layoutSettingsViewerPreviewHexRow(th *material.Theme, gtx layout.C
 	offsetColor := theme.OffsetText
 	hexColor := theme.HexText
 	asciiColor := theme.ASCIIText
-	return fixedHeight(gtx, rowH, func(gtx layout.Context) layout.Dimensions {
+	return kit.FixedHeight(gtx, rowH, func(gtx layout.Context) layout.Dimensions {
 		defer clip.Rect(image.Rect(0, 0, gtx.Constraints.Max.X, rowH)).Push(gtx.Ops).Pop()
 		return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return fixedWidth(gtx, leftPad, func(gtx layout.Context) layout.Dimensions {
+				return kit.FixedWidth(gtx, leftPad, func(gtx layout.Context) layout.Dimensions {
 					return layout.Dimensions{Size: image.Pt(leftPad, rowH)}
 				})
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return fixedWidth(gtx, offsetW, func(gtx layout.Context) layout.Dimensions {
+				return kit.FixedWidth(gtx, offsetW, func(gtx layout.Context) layout.Dimensions {
 					return ui.layoutSettingsViewerPreviewMonoCells(th, gtx, st.previewViewerTextSize(ui), offset, charW, rowH, offsetColor)
 				})
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return fixedWidth(gtx, columnGap, func(gtx layout.Context) layout.Dimensions {
+				return kit.FixedWidth(gtx, columnGap, func(gtx layout.Context) layout.Dimensions {
 					x := gtx.Constraints.Max.X / 2
 					paint.FillShape(gtx.Ops, theme.Separator, clip.Rect(image.Rect(x, 0, x+1, rowH)).Op())
 					return layout.Dimensions{Size: image.Pt(columnGap, rowH)}
 				})
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return fixedWidth(gtx, hexW, func(gtx layout.Context) layout.Dimensions {
+				return kit.FixedWidth(gtx, hexW, func(gtx layout.Context) layout.Dimensions {
 					return layout.Stack{}.Layout(gtx,
 						layout.Expanded(func(gtx layout.Context) layout.Dimensions {
 							if selected {
@@ -5981,14 +5118,14 @@ func (ui *UI) layoutSettingsViewerPreviewHexRow(th *material.Theme, gtx layout.C
 				})
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return fixedWidth(gtx, columnGap, func(gtx layout.Context) layout.Dimensions {
+				return kit.FixedWidth(gtx, columnGap, func(gtx layout.Context) layout.Dimensions {
 					x := gtx.Constraints.Max.X / 2
 					paint.FillShape(gtx.Ops, theme.Separator, clip.Rect(image.Rect(x, 0, x+1, rowH)).Op())
 					return layout.Dimensions{Size: image.Pt(columnGap, rowH)}
 				})
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return fixedWidth(gtx, asciiW, func(gtx layout.Context) layout.Dimensions {
+				return kit.FixedWidth(gtx, asciiW, func(gtx layout.Context) layout.Dimensions {
 					return layout.Stack{}.Layout(gtx,
 						layout.Expanded(func(gtx layout.Context) layout.Dimensions {
 							if selected {
@@ -6020,45 +5157,18 @@ func (st *settingsModalState) normalizedViewerPreviewMode() string {
 }
 
 func (ui *UI) layoutSettingsViewerPreviewModeToggle(th *material.Theme, gtx layout.Context, st *settingsModalState) layout.Dimensions {
-	if st == nil {
-		return layout.Dimensions{}
+	options := []kit.Option{
+		{Key: "file", Label: "File", Click: &st.viewerPreviewFileClick},
+		{Key: "hex", Label: "Hex", Click: &st.viewerPreviewHexClick},
 	}
-	if st.viewerPreviewFileClick.Clicked(gtx) {
-		st.viewerPreviewModeAnim.anim.setPulse("file", gtx.Now)
-		st.viewerPreviewModeAnim.setValue(&st.viewerPreviewMode, "file", gtx.Now)
-		gtx.Execute(op.InvalidateCmd{})
+	for _, option := range options {
+		if option.Click.Clicked(gtx) {
+			st.viewerPreviewModeAnim.SetPulse(option.Key, gtx.Now)
+			st.viewerPreviewModeAnim.Set(&st.viewerPreviewMode, option.Key, gtx.Now)
+			gtx.Execute(op.InvalidateCmd{})
+		}
 	}
-	if st.viewerPreviewHexClick.Clicked(gtx) {
-		st.viewerPreviewModeAnim.anim.setPulse("hex", gtx.Now)
-		st.viewerPreviewModeAnim.setValue(&st.viewerPreviewMode, "hex", gtx.Now)
-		gtx.Execute(op.InvalidateCmd{})
-	}
-	hoverKey := ""
-	if st.viewerPreviewFileClick.Hovered() {
-		hoverKey = "file"
-	} else if st.viewerPreviewHexClick.Hovered() {
-		hoverKey = "hex"
-	}
-	st.viewerPreviewModeAnim.anim.setHover(hoverKey, gtx.Now)
-	mode := st.normalizedViewerPreviewMode()
-	fileFill, fileAnim := st.viewerPreviewModeAnim.fill(gtx.Now, mode, "file")
-	hexFill, hexAnim := st.viewerPreviewModeAnim.fill(gtx.Now, mode, "hex")
-	fileHover, fileHoverAnim := st.viewerPreviewModeAnim.anim.hoverFill(gtx.Now, "file")
-	hexHover, hexHoverAnim := st.viewerPreviewModeAnim.anim.hoverFill(gtx.Now, "hex")
-	filePulse, filePulseAnim := st.viewerPreviewModeAnim.anim.pulseFill(gtx.Now, "file")
-	hexPulse, hexPulseAnim := st.viewerPreviewModeAnim.anim.pulseFill(gtx.Now, "hex")
-	pos, posAnim := st.viewerPreviewModeAnim.position(gtx.Now, mode, []string{"file", "hex"})
-	if fileAnim || hexAnim || fileHoverAnim || hexHoverAnim || filePulseAnim || hexPulseAnim || posAnim {
-		gtx.Execute(op.InvalidateCmd{})
-	}
-	stripH := gtx.Dp(unit.Dp(20))
-	if stripH < 1 {
-		stripH = 1
-	}
-	return ui.layoutSlidingTabStrip(th, gtx, stripH, pos, ui.scaleModalFontSize(9), []slidingTabSpec{
-		{Label: "File", Click: &st.viewerPreviewFileClick, ActiveFill: fileFill, HoverFill: fileHover, PulseFill: filePulse},
-		{Label: "Hex", Click: &st.viewerPreviewHexClick, ActiveFill: hexFill, HoverFill: hexHover, PulseFill: hexPulse},
-	})
+	return ui.settingsStyle(th).Choose(gtx, &st.viewerPreviewModeAnim, 20, kit.CaptionSize, st.normalizedViewerPreviewMode(), false, options)
 }
 
 func (st *settingsModalState) previewViewerContentHeight(ui *UI, th *material.Theme, gtx layout.Context) int {
@@ -6090,7 +5200,7 @@ func (ui *UI) settingsPanePreviewHostHeight(gtx layout.Context) int {
 
 func (ui *UI) layoutSettingsViewerPreviewContent(th *material.Theme, gtx layout.Context, st *settingsModalState, theme fileViewerTheme, previewUI *UI) layout.Dimensions {
 	if st.normalizedViewerPreviewMode() == "hex" {
-		return fixedWidth(gtx, gtx.Constraints.Max.X, func(gtx layout.Context) layout.Dimensions {
+		return kit.FixedWidth(gtx, gtx.Constraints.Max.X, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return previewUI.layoutSettingsViewerPreviewHexRow(th, gtx, st, theme, "00000000", "48 65 78 6F 6E 65", "Hexone", false)
@@ -6107,7 +5217,7 @@ func (ui *UI) layoutSettingsViewerPreviewContent(th *material.Theme, gtx layout.
 			)
 		})
 	}
-	return fixedWidth(gtx, gtx.Constraints.Max.X, func(gtx layout.Context) layout.Dimensions {
+	return kit.FixedWidth(gtx, gtx.Constraints.Max.X, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return previewUI.layoutSettingsViewerPreviewTextRow(th, gtx, st, theme, "hexone viewer preview", theme.Text, false)
@@ -6141,8 +5251,8 @@ func (ui *UI) layoutSettingsViewerPreview(th *material.Theme, gtx layout.Context
 	}
 
 	height := settingsColorsPreviewHostHeight(gtx)
-	return fixedHeight(gtx, height, func(gtx layout.Context) layout.Dimensions {
-		return fillRoundedClipBox(
+	return kit.FixedHeight(gtx, height, func(gtx layout.Context) layout.Dimensions {
+		return kit.FillRoundedClip(
 			gtx,
 			gtx.Dp(unit.Dp(filePaneControlCornerDp)),
 			theme.PanelBg,
@@ -6193,10 +5303,10 @@ func (ui *UI) layoutSettingsViewerPreviewScrollbar(gtx layout.Context, theme fil
 		thumbH = 18
 	}
 	track, thumb := settingsPreviewScrollbarGeometry(trackW, trackH, thumbH)
-	return fixedWidth(gtx, trackW, func(gtx layout.Context) layout.Dimensions {
-		return fixedHeight(gtx, trackH, func(gtx layout.Context) layout.Dimensions {
-			paintSettingsPreviewRoundedRect(gtx, track, theme.ScrollTrackHover)
-			paintSettingsPreviewRoundedRect(gtx, thumb, theme.ScrollThumbHover)
+	return kit.FixedWidth(gtx, trackW, func(gtx layout.Context) layout.Dimensions {
+		return kit.FixedHeight(gtx, trackH, func(gtx layout.Context) layout.Dimensions {
+			kit.FillPill(gtx, track, theme.ScrollTrackHover)
+			kit.FillPill(gtx, thumb, theme.ScrollThumbHover)
 			return layout.Dimensions{Size: image.Pt(trackW, trackH)}
 		})
 	})
@@ -6226,21 +5336,6 @@ func settingsPreviewScrollbarGeometry(trackW, trackH, thumbH int) (track, thumb 
 		thumb = track
 	}
 	return track, thumb
-}
-
-func paintSettingsPreviewRoundedRect(gtx layout.Context, rect image.Rectangle, fill color.NRGBA) {
-	if fill.A == 0 || rect.Empty() {
-		return
-	}
-	radius := rect.Dx()
-	if rect.Dy() < radius {
-		radius = rect.Dy()
-	}
-	radius /= 2
-	if radius < 1 {
-		radius = 1
-	}
-	paint.FillShape(gtx.Ops, fill, clip.UniformRRect(rect, radius).Op(gtx.Ops))
 }
 
 func (ui *UI) layoutSettingsColorsTab(th *material.Theme, gtx layout.Context, st *settingsModalState) layout.Dimensions {
@@ -6364,10 +5459,8 @@ func (ui *UI) layoutSettingsColorsTabContent(th *material.Theme, gtx layout.Cont
 	}
 
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(rowLabel("Palette", true)),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(2)}.Layout),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return ui.layoutSettingsColorScopeTabs(th, gtx, st)
+			return ui.layoutSettingsColorsHeader(th, gtx, st)
 		}),
 		layout.Rigid(layout.Spacer{Height: unit.Dp(8)}.Layout),
 		layout.Rigid(rowLabel("Color target", true)),
@@ -6424,7 +5517,7 @@ func (ui *UI) layoutSettingsColorsTabContent(th *material.Theme, gtx layout.Cont
 			lbl := material.Caption(th, note)
 			lbl.Font.Typeface = ui.interfaceTypeface()
 			lbl.TextSize = ui.scaleModalFontSize(9)
-			lbl.Color = hintColor
+			lbl.Color = kit.Colors().TextHint
 			lbl.MaxLines = 2
 			return lbl.Layout(gtx)
 		}),
@@ -6436,7 +5529,7 @@ func (ui *UI) layoutSettingsColorsTabContent(th *material.Theme, gtx layout.Cont
 				lbl := material.Caption(th, previewErr)
 				lbl.Font.Typeface = ui.interfaceTypeface()
 				lbl.TextSize = ui.scaleModalFontSize(9)
-				lbl.Color = color.NRGBA{R: 220, G: 140, B: 140, A: 255}
+				lbl.Color = kit.Colors().Error
 				lbl.MaxLines = 1
 				return lbl.Layout(gtx)
 			})
@@ -6465,7 +5558,7 @@ func (ui *UI) layoutSettingsColorsTabContent(th *material.Theme, gtx layout.Cont
 			if st.colorScope == "viewer" {
 				hostBg = previewTheme.PanelBg
 			}
-			return fixedHeight(gtx, hostH, func(gtx layout.Context) layout.Dimensions {
+			return kit.FixedHeight(gtx, hostH, func(gtx layout.Context) layout.Dimensions {
 				return layout.Stack{}.Layout(gtx,
 					layout.Expanded(func(gtx layout.Context) layout.Dimensions {
 						if gtx.Constraints.Max.X > 0 && hostH > 0 {
@@ -6502,7 +5595,7 @@ func (ui *UI) layoutSettingsColorCategoryField(th *material.Theme, gtx layout.Co
 		}),
 	)
 	if st.colorCategoryOpen {
-		alpha, offsetY, animating := popupOpenProgress(gtx.Now, st.colorCategoryOpenedAt)
+		alpha, offsetY, animating := kit.Opening(gtx.Now, st.colorCategoryOpenedAt)
 		if animating {
 			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(16 * time.Millisecond)})
 		}
@@ -6522,7 +5615,7 @@ func settingsColorCategoryWidth(th *material.Theme, gtx layout.Context, cfg *fm.
 		lbl.Font.Typeface = face
 		lbl.TextSize = scaleModalConfigFontSize(cfg, 10)
 		lbl.MaxLines = 1
-		w := measureLabelUnconstrained(gtx, lbl).Size.X
+		w := kit.MeasureLabel(gtx, lbl).Size.X
 		if w > maxTextW {
 			maxTextW = w
 		}
@@ -6542,35 +5635,44 @@ func settingsColorCategoryWidth(th *material.Theme, gtx layout.Context, cfg *fm.
 }
 
 func (ui *UI) layoutSettingsColorCategoryButton(th *material.Theme, gtx layout.Context, st *settingsModalState, width int) layout.Dimensions {
-	label := settingsColorLabel(st.colorScope, st.colorCategory) + "  ▾"
-	return fixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
-		dims := st.colorCategoryClick.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			bg := color.NRGBA{R: 24, G: 24, B: 24, A: 255}
-			bd := color.NRGBA{R: 255, G: 255, B: 255, A: 22}
-			if st.colorCategoryClick.Hovered() || st.colorCategoryOpen {
-				bg = color.NRGBA{R: 30, G: 34, B: 44, A: 255}
-				bd = color.NRGBA{R: 130, G: 160, B: 255, A: 70}
-			}
-			if st.focus == settingsKeyboardFocusColorsCategory {
-				bg = mixNRGBA(bg, color.NRGBA{R: 64, G: 54, B: 36, A: 255}, 0.32)
-				bd = color.NRGBA{R: 214, G: 196, B: 164, A: 190}
-			}
-			return fillFlatBox(gtx, bg, bd, func(gtx layout.Context) layout.Dimensions {
-				return layout.Inset{Left: unit.Dp(7), Right: unit.Dp(7), Top: unit.Dp(4), Bottom: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					lbl := material.Body2(th, label)
-					lbl.Font.Typeface = ui.interfaceTypeface()
-					lbl.TextSize = ui.scaleModalFontSize(10)
-					lbl.Color = txtColor
-					lbl.MaxLines = 1
-					return layoutVCenteredLabel(gtx, lbl)
+	label := settingsColorLabel(st.colorScope, st.colorCategory)
+	focused := st.focus == settingsKeyboardFocusColorsCategory
+	return ui.layoutSettingsDropButton(th, gtx, &st.colorCategoryClick, label, width, st.colorCategoryOpen, focused, nil)
+}
+
+// layoutSettingsDropButton is a button that opens a list of choices below it.
+// leading, which may be nil, draws the current choice in front of its name.
+func (ui *UI) layoutSettingsDropButton(th *material.Theme, gtx layout.Context, click *widget.Clickable, label string, width int, open, focused bool, leading func(gtx layout.Context, ink color.NRGBA) layout.Dimensions) layout.Dimensions {
+	arrow := "  ▾"
+	if open {
+		arrow = "  ▴"
+	}
+	return kit.FixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
+		return click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			pointer.CursorPointer.Add(gtx.Ops)
+			bg, border, ink := kit.Control{Hovered: click.Hovered(), On: open, Focused: focused}.Colors()
+			return kit.FillFlat(gtx, bg, border, func(gtx layout.Context) layout.Dimensions {
+				return layout.Inset{Left: unit.Dp(6), Right: unit.Dp(6), Top: unit.Dp(4), Bottom: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					text := layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+						lbl := material.Body2(th, label+arrow)
+						lbl.Font.Typeface = ui.interfaceTypeface()
+						lbl.TextSize = ui.scaleModalFontSize(10)
+						lbl.Color = ink
+						lbl.MaxLines = 1
+						lbl.Truncator = "..."
+						return kit.CenteredLabel(gtx, lbl)
+					})
+					if leading == nil {
+						return layout.Flex{}.Layout(gtx, text)
+					}
+					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return leading(gtx, ink) }),
+						layout.Rigid(layout.Spacer{Width: unit.Dp(6)}.Layout),
+						text,
+					)
 				})
 			})
 		})
-		if dims.Size.X > 0 && dims.Size.Y > 0 {
-			defer clip.Rect(image.Rectangle{Max: dims.Size}).Push(gtx.Ops).Pop()
-			pointer.CursorPointer.Add(gtx.Ops)
-		}
-		return dims
 	})
 }
 
@@ -6598,28 +5700,28 @@ func (ui *UI) layoutSettingsColorCategoryPopup(th *material.Theme, gtx layout.Co
 	hoverID := st.hoveredColorCategoryKey()
 	if hoverID != st.colorCategoryHoverID {
 		st.colorCategoryHoverID = hoverID
-		st.colorCategoryHoverAnim.setHover(hoverID, gtx.Now)
+		st.colorCategoryHoverAnim.SetHover(hoverID, gtx.Now)
 		gtx.Execute(op.InvalidateCmd{})
 	}
-	return fixedWidth(gtx2, width, func(gtx layout.Context) layout.Dimensions {
-		dims := fillRoundedClipBox(
+	return kit.FixedWidth(gtx2, width, func(gtx layout.Context) layout.Dimensions {
+		dims := kit.FillRoundedClip(
 			gtx,
 			gtx.Dp(unit.Dp(filePaneOverlayCornerDp)),
-			scaleColorAlpha(theme.Bg, alpha),
-			scaleColorAlpha(theme.Border, alpha),
+			kit.Fade(theme.Bg, alpha),
+			kit.Fade(theme.Border, alpha),
 			func(gtx layout.Context) layout.Dimensions {
 				children := make([]layout.FlexChild, 0, len(options)+1)
 				children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return fixedHeight(gtx, ui.fileContextMenuTitleHeight(gtx), func(gtx layout.Context) layout.Dimensions {
+					return kit.FixedHeight(gtx, ui.fileContextMenuTitleHeight(gtx), func(gtx layout.Context) layout.Dimensions {
 						return layout.Inset{Left: unit.Dp(7), Right: unit.Dp(7), Top: unit.Dp(4), Bottom: unit.Dp(2)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 							lbl := material.Caption(th, "Color Target")
 							lbl.Font.Typeface = ui.interfaceTypeface()
 							lbl.Font.Weight = font.Medium
 							lbl.TextSize = scaleConfigFontSize(ui.fmCfg, 9)
-							lbl.Color = scaleColorAlpha(theme.Title, alpha)
+							lbl.Color = kit.Fade(theme.Title, alpha)
 							lbl.MaxLines = 1
 							lbl.Truncator = "…"
-							return layoutVCenteredLabel(gtx, lbl)
+							return kit.CenteredLabel(gtx, lbl)
 						})
 					})
 				}))
@@ -6627,7 +5729,7 @@ func (ui *UI) layoutSettingsColorCategoryPopup(th *material.Theme, gtx layout.Co
 					i := i
 					opt := opt
 					children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						hoverFill, animating := st.colorCategoryHoverAnim.hoverFill(gtx.Now, opt.key)
+						hoverFill, animating := st.colorCategoryHoverAnim.Hover(gtx.Now, opt.key)
 						selected := st.popupKeyboardMatches(settingsPopupKeyboardColorCategory, i, settingsPopupKeyboardActionRow)
 						if selected && hoverFill < 0.95 {
 							hoverFill = 0.95
@@ -6662,7 +5764,7 @@ func (ui *UI) layoutSettingsColorCategoryPopup(th *material.Theme, gtx layout.Co
 							}
 							rect := image.Rect(x, yPad, x+w, dims.Size.Y-yPad)
 							if rect.Dx() > 0 && rect.Dy() > 0 {
-								accent := scaleColorAlpha(mixNRGBA(theme.ActiveText, theme.ActiveBg, 0.16), alpha)
+								accent := kit.Fade(kit.Mix(theme.ActiveText, theme.ActiveBg, 0.16), alpha)
 								paint.FillShape(gtx.Ops, accent, clip.UniformRRect(rect, w).Op(gtx.Ops))
 							}
 						}
@@ -6689,7 +5791,7 @@ func (ui *UI) layoutSettingsColorValueField(th *material.Theme, gtx layout.Conte
 			lbl := material.Caption(th, label)
 			lbl.Font.Typeface = ui.interfaceTypeface()
 			lbl.TextSize = ui.scaleModalFontSize(9)
-			lbl.Color = hintColor
+			lbl.Color = kit.Colors().TextHint
 			lbl.MaxLines = 1
 			return lbl.Layout(gtx)
 		}),
@@ -6701,14 +5803,14 @@ func (ui *UI) layoutSettingsColorValueField(th *material.Theme, gtx layout.Conte
 				}),
 				layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return fixedWidth(gtx, edW, func(gtx layout.Context) layout.Dimensions {
+					return kit.FixedWidth(gtx, edW, func(gtx layout.Context) layout.Dimensions {
 						ed := material.Editor(th, edit, "#RRGGBB")
 						ed.Font.Typeface = ui.interfaceTypeface()
 						ed.TextSize = ui.scaleModalFontSize(10)
-						ed.Color = txtColor
-						ed.HintColor = hintColor
-						dims := ui.layoutEditorWithContextMenu(th, gtx, "settings-color-"+pickerTarget, edit, true, func(gtx layout.Context) layout.Dimensions {
-							return layoutNeutralEditorBox(gtx, editorFocused, true, ed.Layout)
+						ed.Color = kit.Colors().Text
+						ed.HintColor = kit.Colors().TextHint
+						dims := ui.layoutEditorWithContextMenu(gtx, "settings-color-"+pickerTarget, edit, true, func(gtx layout.Context) layout.Dimensions {
+							return kit.Field(gtx, editorFocused, true, ed.Layout)
 						})
 						st.applyPendingWidgetFocus(gtx, editorFocusTarget, edit)
 						return dims
@@ -6739,7 +5841,7 @@ func (ui *UI) layoutSettingsColorTransparentCheckbox(th *material.Theme, gtx lay
 		}),
 		layout.Rigid(layout.Spacer{Height: unit.Dp(2)}.Layout),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return fixedHeight(gtx, controlH, func(gtx layout.Context) layout.Dimensions {
+			return kit.FixedHeight(gtx, controlH, func(gtx layout.Context) layout.Dimensions {
 				return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					before := st.colorTextTransparentBool.Value
 					dims := ui.layoutThemeCheckbox(th, gtx, &st.colorTextTransparentBool, "Transparent", ui.scaleModalFontSize(10))
@@ -6761,7 +5863,7 @@ func settingsColorValueCaptionHeight(th *material.Theme, gtx layout.Context, cfg
 	lbl.Font.Typeface = face
 	lbl.TextSize = scaleModalConfigFontSize(cfg, 9)
 	lbl.MaxLines = 1
-	return measureLabelUnconstrained(gtx, lbl).Size.Y
+	return kit.MeasureLabel(gtx, lbl).Size.Y
 }
 
 func settingsColorValueControlHeight(th *material.Theme, gtx layout.Context, cfg *fm.Config, face font.Typeface) int {
@@ -6769,7 +5871,7 @@ func settingsColorValueControlHeight(th *material.Theme, gtx layout.Context, cfg
 	lbl.Font.Typeface = face
 	lbl.TextSize = scaleModalConfigFontSize(cfg, 10)
 	lbl.MaxLines = 1
-	contentH := measureLabelUnconstrained(gtx, lbl).Size.Y
+	contentH := kit.MeasureLabel(gtx, lbl).Size.Y
 	swatchH := gtx.Dp(unit.Dp(14))
 	if contentH < swatchH {
 		contentH = swatchH
@@ -6782,7 +5884,7 @@ func settingsColorPickerButtonWidth(th *material.Theme, gtx layout.Context, cfg 
 	lbl.Font.Typeface = face
 	lbl.TextSize = scaleModalConfigFontSize(cfg, 10)
 	lbl.MaxLines = 1
-	textW := measureLabelUnconstrained(gtx, lbl).Size.X
+	textW := kit.MeasureLabel(gtx, lbl).Size.X
 	width := gtx.Dp(unit.Dp(6)) + gtx.Dp(unit.Dp(14)) + gtx.Dp(unit.Dp(8)) + textW + gtx.Dp(unit.Dp(6))
 	minW := gtx.Dp(unit.Dp(90))
 	if width < minW {
@@ -6796,7 +5898,7 @@ func settingsColorHexEditorWidth(th *material.Theme, gtx layout.Context, cfg *fm
 	lbl.Font.Typeface = face
 	lbl.TextSize = scaleModalConfigFontSize(cfg, 10)
 	lbl.MaxLines = 1
-	width := measureLabelUnconstrained(gtx, lbl).Size.X + gtx.Dp(unit.Dp(28))
+	width := kit.MeasureLabel(gtx, lbl).Size.X + gtx.Dp(unit.Dp(28))
 	minW := gtx.Dp(unit.Dp(104))
 	if width < minW {
 		width = minW
@@ -6805,56 +5907,12 @@ func settingsColorHexEditorWidth(th *material.Theme, gtx layout.Context, cfg *fm
 }
 
 func (ui *UI) layoutSettingsColorPickerButton(th *material.Theme, gtx layout.Context, _ *settingsModalState, swatch color.NRGBA, picker *widget.Clickable, open, focused bool, width int) layout.Dimensions {
-	label := "Pick  ▾"
-	if open {
-		label = "Pick  ▴"
-	}
-	return fixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
-		dims := picker.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			bg := color.NRGBA{R: 24, G: 24, B: 24, A: 255}
-			bd := color.NRGBA{R: 255, G: 255, B: 255, A: 22}
-			if picker.Hovered() || open {
-				bg = color.NRGBA{R: 30, G: 34, B: 44, A: 255}
-				bd = color.NRGBA{R: 130, G: 160, B: 255, A: 70}
-			}
-			if focused {
-				bg = mixNRGBA(bg, color.NRGBA{R: 64, G: 54, B: 36, A: 255}, 0.32)
-				bd = color.NRGBA{R: 214, G: 196, B: 164, A: 190}
-			}
-			return fillFlatBox(gtx, bg, bd, func(gtx layout.Context) layout.Dimensions {
-				return layout.Inset{Left: unit.Dp(6), Right: unit.Dp(6), Top: unit.Dp(4), Bottom: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							border := color.NRGBA{R: 255, G: 255, B: 255, A: 28}
-							if focused {
-								border = color.NRGBA{R: 244, G: 236, B: 220, A: 168}
-							}
-							return fillRoundedBox(gtx, gtx.Dp(unit.Dp(4)), swatch, border, func(gtx layout.Context) layout.Dimensions {
-								size := gtx.Dp(unit.Dp(14))
-								if size < 1 {
-									size = 1
-								}
-								return layout.Dimensions{Size: image.Pt(size, size)}
-							})
-						}),
-						layout.Rigid(layout.Spacer{Width: unit.Dp(6)}.Layout),
-						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-							lbl := material.Body2(th, label)
-							lbl.Font.Typeface = ui.interfaceTypeface()
-							lbl.TextSize = ui.scaleModalFontSize(10)
-							lbl.Color = txtColor
-							lbl.MaxLines = 1
-							return layoutVCenteredLabel(gtx, lbl)
-						}),
-					)
-				})
-			})
+	return ui.layoutSettingsDropButton(th, gtx, picker, "Pick", width, open, focused, func(gtx layout.Context, _ color.NRGBA) layout.Dimensions {
+		size := max(1, gtx.Dp(unit.Dp(14)))
+		gtx.Constraints = layout.Exact(image.Pt(size, size))
+		return kit.FillRounded(gtx, gtx.Dp(kit.CornerSmall), swatch, kit.Colors().BorderStrong, func(gtx layout.Context) layout.Dimensions {
+			return layout.Dimensions{Size: gtx.Constraints.Max}
 		})
-		if dims.Size.X > 0 && dims.Size.Y > 0 {
-			defer clip.Rect(image.Rectangle{Max: dims.Size}).Push(gtx.Ops).Pop()
-			pointer.CursorPointer.Add(gtx.Ops)
-		}
-		return dims
 	})
 }
 
@@ -6868,12 +5926,12 @@ func (ui *UI) layoutSettingsColorPickerPopup(th *material.Theme, gtx layout.Cont
 	if width < 1 {
 		width = 1
 	}
-	return fixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
-		dims := fillRoundedBox(
+	return kit.FixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
+		dims := kit.FillRounded(
 			gtx,
 			gtx.Dp(unit.Dp(filePaneControlCornerDp)),
-			color.NRGBA{R: 18, G: 22, B: 30, A: 255},
-			color.NRGBA{R: 255, G: 255, B: 255, A: 18},
+			kit.Colors().Panel,
+			kit.Colors().Border,
 			func(gtx layout.Context) layout.Dimensions {
 				return layout.UniformInset(unit.Dp(6)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					clickIdx := 0
@@ -6988,7 +6046,7 @@ func (ui *UI) layoutSettingsColorShadeSlider(gtx layout.Context, st *settingsMod
 	thumbR := gtx.Dp(unit.Dp(5))
 	thumb := image.Rect(thumbX-thumbR, h/2-thumbR, thumbX+thumbR, h/2+thumbR)
 	preview := parseConfigColorHexFallback(settingsColorShade(st.colorPickerBase, st.colorPickerShade.Value), fm.DefaultFilePaneSelectionHex)
-	paint.FillShape(gtx.Ops, color.NRGBA{R: 238, G: 242, B: 250, A: 255}, clip.Ellipse(thumb).Op(gtx.Ops))
+	paint.FillShape(gtx.Ops, kit.Colors().TextStrong, clip.Ellipse(thumb).Op(gtx.Ops))
 	inner := thumb.Inset(gtx.Dp(unit.Dp(2)))
 	paint.FillShape(gtx.Ops, preview, clip.Ellipse(inner).Op(gtx.Ops))
 	return layout.Dimensions{Size: image.Pt(w, h)}
@@ -7000,9 +6058,9 @@ func (ui *UI) layoutSettingsColorPickerCommit(th *material.Theme, gtx layout.Con
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			size := image.Pt(gtx.Dp(unit.Dp(28)), gtx.Dp(unit.Dp(32)))
 			paint.FillShape(gtx.Ops, preview, clip.Outline{Path: settingsColorHexPath(gtx, size, 1)}.Op())
-			border := scaleColorAlpha(bestContrastColor(preview,
+			border := kit.Fade(bestContrastColor(preview,
 				color.NRGBA{R: 248, G: 250, B: 255, A: 255},
-				color.NRGBA{R: 18, G: 22, B: 30, A: 255},
+				kit.Colors().Panel,
 			), 0.8)
 			paint.FillShape(gtx.Ops, border, clip.Stroke{Path: settingsColorHexPath(gtx, size, 1), Width: 1.5}.Op())
 			return layout.Dimensions{Size: size}
@@ -7012,9 +6070,9 @@ func (ui *UI) layoutSettingsColorPickerCommit(th *material.Theme, gtx layout.Con
 			lbl := material.Body2(th, current)
 			lbl.Font.Typeface = ui.interfaceTypeface()
 			lbl.TextSize = ui.scaleModalFontSize(9)
-			lbl.Color = txtColor
+			lbl.Color = kit.Colors().Text
 			lbl.MaxLines = 1
-			return layoutVCenteredLabel(gtx, lbl)
+			return kit.CenteredLabel(gtx, lbl)
 		}),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			return layout.Dimensions{Size: image.Pt(gtx.Constraints.Min.X, 1)}
@@ -7028,56 +6086,28 @@ func (ui *UI) layoutSettingsColorPickerCommit(th *material.Theme, gtx layout.Con
 
 func (ui *UI) layoutSettingsFlatRemoveButton(gtx layout.Context, click *widget.Clickable, focused bool) layout.Dimensions {
 	buttonSize := gtx.Dp(unit.Dp(20))
-	iconSize := gtx.Dp(ui.scaleInterfaceDp(10))
-	if iconSize < 1 {
-		iconSize = 1
-	}
-	dims := fixedWidth(gtx, buttonSize, func(gtx layout.Context) layout.Dimensions {
-		return fixedHeight(gtx, buttonSize, func(gtx layout.Context) layout.Dimensions {
-			return click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				bg := color.NRGBA{}
-				iconColor := scaleColorAlpha(txtColor, 0.72)
-				if click.Hovered() || focused {
-					bg = color.NRGBA{R: 112, G: 40, B: 52, A: 238}
-					iconColor = color.NRGBA{R: 255, G: 150, B: 164, A: 255}
-				}
-				return fillBgExact(gtx, bg, func(gtx layout.Context) layout.Dimensions {
-					return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						drawTabCloseIcon(gtx, iconSize, iconColor)
-						return layout.Dimensions{Size: image.Pt(iconSize, iconSize)}
-					})
-				})
+	iconSize := max(1, gtx.Dp(ui.scaleInterfaceDp(10)))
+	gtx.Constraints = layout.Exact(image.Pt(buttonSize, buttonSize))
+	return click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		pointer.CursorPointer.Add(gtx.Ops)
+		hover := float32(0)
+		if click.Hovered() {
+			hover = 1
+		}
+		bg, ink := kit.RemoveColors(hover, click.Pressed(), focused)
+		return kit.Fill(gtx, bg, func(gtx layout.Context) layout.Dimensions {
+			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				kit.Cross(gtx, iconSize, ink)
+				return layout.Dimensions{Size: image.Pt(iconSize, iconSize)}
 			})
 		})
 	})
-	if dims.Size.X > 0 && dims.Size.Y > 0 {
-		defer clip.Rect(image.Rectangle{Max: dims.Size}).Push(gtx.Ops).Pop()
-		pointer.CursorPointer.Add(gtx.Ops)
-	}
-	return dims
 }
 
 func (ui *UI) layoutSettingsFlatActionButton(th *material.Theme, gtx layout.Context, click *widget.Clickable, label string, active, focused, destructive bool) layout.Dimensions {
 	dims := click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		bg := color.NRGBA{R: 23, G: 28, B: 38, A: 255}
-		fg := txtColor
-		line := color.NRGBA{R: 255, G: 255, B: 255, A: 22}
-		if active {
-			bg = color.NRGBA{R: 47, G: 66, B: 112, A: 255}
-			fg = color.NRGBA{R: 240, G: 246, B: 255, A: 255}
-			line = color.NRGBA{R: 130, G: 166, B: 235, A: 190}
-		}
-		if click.Hovered() || focused {
-			bg = color.NRGBA{R: 36, G: 45, B: 62, A: 255}
-			fg = color.NRGBA{R: 238, G: 244, B: 255, A: 255}
-			line = color.NRGBA{R: 140, G: 174, B: 235, A: 180}
-			if destructive {
-				bg = color.NRGBA{R: 112, G: 40, B: 52, A: 238}
-				fg = color.NRGBA{R: 255, G: 170, B: 182, A: 255}
-				line = color.NRGBA{R: 255, G: 128, B: 148, A: 220}
-			}
-		}
-		dims := fillBgExact(gtx, bg, func(gtx layout.Context) layout.Dimensions {
+		bg, line, fg := kit.Control{Hovered: click.Hovered(), Focused: focused, On: active, Danger: destructive}.Colors()
+		dims := kit.Fill(gtx, bg, func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Left: unit.Dp(8), Right: unit.Dp(8), Top: unit.Dp(4), Bottom: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				lbl := material.Body2(th, label)
 				lbl.Font.Typeface = ui.interfaceTypeface()
@@ -7085,7 +6115,7 @@ func (ui *UI) layoutSettingsFlatActionButton(th *material.Theme, gtx layout.Cont
 				lbl.TextSize = ui.scaleModalFontSize(10)
 				lbl.Color = fg
 				lbl.MaxLines = 1
-				return layoutVCenteredLabel(gtx, lbl)
+				return kit.CenteredLabel(gtx, lbl)
 			})
 		})
 		if dims.Size.X > 0 && dims.Size.Y > 0 {
@@ -7108,16 +6138,16 @@ func (ui *UI) layoutSettingsColorHexSwatch(gtx layout.Context, click *widget.Cli
 		paint.FillShape(gtx.Ops, swatch, clip.Outline{Path: settingsColorHexPath(gtx, size, 0.7)}.Op())
 		contrast := bestContrastColor(swatch,
 			color.NRGBA{R: 248, G: 250, B: 255, A: 255},
-			color.NRGBA{R: 18, G: 22, B: 30, A: 255},
+			kit.Colors().Panel,
 		)
-		border := color.NRGBA{R: 255, G: 255, B: 255, A: 18}
+		border := kit.Colors().Border
 		width := float32(1)
 		if click.Hovered() {
-			border = scaleColorAlpha(contrast, 0.64)
+			border = kit.Fade(contrast, 0.64)
 			width = 1.5
 		}
 		if selected || focused {
-			border = scaleColorAlpha(contrast, 0.96)
+			border = kit.Fade(contrast, 0.96)
 			width = 2
 		}
 		paint.FillShape(gtx.Ops, border, clip.Stroke{Path: settingsColorHexPath(gtx, size, 1), Width: width}.Op())
@@ -7151,10 +6181,10 @@ func settingsColorHexPath(gtx layout.Context, size image.Point, inset float32) c
 }
 
 func (ui *UI) layoutSettingsColorPreview(th *material.Theme, gtx layout.Context, palette filePanePalette) layout.Dimensions {
-	return fillFlatBox(
+	return kit.FillFlat(
 		gtx,
 		palette.PaneBg,
-		color.NRGBA{R: 255, G: 255, B: 255, A: 18},
+		kit.Colors().Border,
 		func(gtx layout.Context) layout.Dimensions {
 			return layout.UniformInset(unit.Dp(8)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
@@ -7162,7 +6192,7 @@ func (ui *UI) layoutSettingsColorPreview(th *material.Theme, gtx layout.Context,
 						lbl := material.Caption(th, "Pane Preview")
 						lbl.Font.Typeface = ui.interfaceTypeface()
 						lbl.TextSize = ui.scaleModalFontSize(9)
-						lbl.Color = color.NRGBA{R: 176, G: 190, B: 215, A: 255}
+						lbl.Color = kit.Colors().Info
 						return lbl.Layout(gtx)
 					}),
 					layout.Rigid(layout.Spacer{Height: unit.Dp(6)}.Layout),
@@ -7229,10 +6259,10 @@ func (ui *UI) layoutSettingsPanePreviewScrollbar(gtx layout.Context, palette fil
 		thumbH = minThumb
 	}
 	track, thumb := settingsPreviewScrollbarGeometry(trackW, trackH, thumbH)
-	return fixedWidth(gtx, trackW, func(gtx layout.Context) layout.Dimensions {
-		return fixedHeight(gtx, trackH, func(gtx layout.Context) layout.Dimensions {
-			paintSettingsPreviewRoundedRect(gtx, track, palette.ScrollTrackH)
-			paintSettingsPreviewRoundedRect(gtx, thumb, palette.ScrollThumbH)
+	return kit.FixedWidth(gtx, trackW, func(gtx layout.Context) layout.Dimensions {
+		return kit.FixedHeight(gtx, trackH, func(gtx layout.Context) layout.Dimensions {
+			kit.FillPill(gtx, track, palette.ScrollTrackH)
+			kit.FillPill(gtx, thumb, palette.ScrollThumbH)
 			return layout.Dimensions{Size: image.Pt(trackW, trackH)}
 		})
 	})
@@ -7274,27 +6304,27 @@ func (ui *UI) layoutSettingsColorPreviewCurrentDir(th *material.Theme, gtx layou
 	stateColor := settingsColorPreviewStateColor(palette.PaneBg)
 	rowBg, rowBorder := filePanePathRowColors(palette)
 	pathColor := filePanePathBaseColor(palette)
-	return fixedHeight(gtx, rowH, func(gtx layout.Context) layout.Dimensions {
-		return fillBgExact(gtx, palette.PaneBg, func(gtx layout.Context) layout.Dimensions {
+	return kit.FixedHeight(gtx, rowH, func(gtx layout.Context) layout.Dimensions {
+		return kit.Fill(gtx, palette.PaneBg, func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Left: unit.Dp(6), Right: unit.Dp(6)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return fixedWidth(gtx, stateW, func(gtx layout.Context) layout.Dimensions {
+						return kit.FixedWidth(gtx, stateW, func(gtx layout.Context) layout.Dimensions {
 							lbl := material.Label(th, scaleConfigFontSize(ui.fmCfg, 13), "Current Dir")
 							lbl.Font.Typeface = ui.mainTypeface()
 							lbl.Font.Weight = font.Normal
 							lbl.Color = stateColor
 							lbl.MaxLines = 1
-							return layoutVCenteredLabel(gtx, lbl)
+							return kit.CenteredLabel(gtx, lbl)
 						})
 					}),
 					layout.Rigid(layout.Spacer{Width: unit.Dp(10)}.Layout),
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 						return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-							return fixedHeight(gtx, pathContainerH, func(gtx layout.Context) layout.Dimensions {
-								return fillFlatBox(gtx, rowBg, rowBorder, func(gtx layout.Context) layout.Dimensions {
+							return kit.FixedHeight(gtx, pathContainerH, func(gtx layout.Context) layout.Dimensions {
+								return kit.FillFlat(gtx, rowBg, rowBorder, func(gtx layout.Context) layout.Dimensions {
 									return layout.Inset{Left: unit.Dp(1), Right: unit.Dp(1), Top: unit.Dp(1), Bottom: unit.Dp(1)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-										return fixedHeight(gtx, pathStripH, func(gtx layout.Context) layout.Dimensions {
+										return kit.FixedHeight(gtx, pathStripH, func(gtx layout.Context) layout.Dimensions {
 											return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 												gtx.Constraints.Min.X = gtx.Constraints.Max.X
 												return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -7346,18 +6376,18 @@ func (ui *UI) layoutSettingsColorPreviewRow(th *material.Theme, gtx layout.Conte
 	stateSize := nameSize
 	stateW := settingsColorPreviewStateWidth(th, gtx, ui.fmCfg, ui.mainTypeface())
 	stateColor := settingsColorPreviewStateColor(bg)
-	return fixedHeight(gtx, rowH, func(gtx layout.Context) layout.Dimensions {
-		return fillBgExact(gtx, bg, func(gtx layout.Context) layout.Dimensions {
+	return kit.FixedHeight(gtx, rowH, func(gtx layout.Context) layout.Dimensions {
+		return kit.Fill(gtx, bg, func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Left: unit.Dp(6), Right: unit.Dp(6)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return fixedWidth(gtx, stateW, func(gtx layout.Context) layout.Dimensions {
+						return kit.FixedWidth(gtx, stateW, func(gtx layout.Context) layout.Dimensions {
 							lbl := material.Label(th, stateSize, stateLabel)
 							lbl.Font.Typeface = ui.mainTypeface()
 							lbl.Font.Weight = font.Normal
 							lbl.Color = stateColor
 							lbl.MaxLines = 1
-							return layoutVCenteredLabel(gtx, lbl)
+							return kit.CenteredLabel(gtx, lbl)
 						})
 					}),
 					layout.Rigid(layout.Spacer{Width: unit.Dp(10)}.Layout),
@@ -7367,7 +6397,7 @@ func (ui *UI) layoutSettingsColorPreviewRow(th *material.Theme, gtx layout.Conte
 						lbl.Font.Weight = font.Medium
 						lbl.Color = fg
 						lbl.MaxLines = 1
-						return layoutVCenteredLabel(gtx, lbl)
+						return kit.CenteredLabel(gtx, lbl)
 					}),
 				)
 			})
@@ -7392,7 +6422,7 @@ func settingsColorPreviewStateWidth(th *material.Theme, gtx layout.Context, cfg 
 		lbl.Font.Typeface = face
 		lbl.Font.Weight = font.Normal
 		lbl.MaxLines = 1
-		w := measureLabelUnconstrained(gtx, lbl).Size.X
+		w := kit.MeasureLabel(gtx, lbl).Size.X
 		if w > maxW {
 			maxW = w
 		}
@@ -7401,11 +6431,7 @@ func settingsColorPreviewStateWidth(th *material.Theme, gtx layout.Context, cfg 
 }
 
 func settingsColorPreviewStateColor(bg color.NRGBA) color.NRGBA {
-	muted := mixNRGBA(contrastTextColor(bg), hintColor, 0.55)
-	if contrastScore(bg, muted) < 2.8 {
-		muted = mixNRGBA(contrastTextColor(bg), hintColor, 0.35)
-	}
-	return muted
+	return kit.Readable(kit.Mix(contrastTextColor(bg), kit.Colors().TextHint, 0.55), bg, 4.5)
 }
 
 func settingsEffectivePaneRowTextColor(palette filePanePalette, fg color.NRGBA) color.NRGBA {
@@ -7556,30 +6582,30 @@ func (ui *UI) layoutSettingsAssociationsTab(th *material.Theme, gtx layout.Conte
 	}
 
 	statusText := ""
-	statusColor := color.NRGBA{R: 152, G: 205, B: 152, A: 255}
+	statusColor := kit.Colors().Success
 	switch {
 	case currentAssocExt == "":
 		switch {
 		case savedAssocCount > 0 && pendingAssocCount > 0:
 			statusText = fmt.Sprintf("%d Saved / %d Pending", savedAssocCount, pendingAssocCount)
-			statusColor = color.NRGBA{R: 222, G: 190, B: 122, A: 255}
+			statusColor = kit.Colors().Warning
 		case pendingAssocCount > 0:
 			statusText = fmt.Sprintf("%d Pending", pendingAssocCount)
-			statusColor = color.NRGBA{R: 222, G: 190, B: 122, A: 255}
+			statusColor = kit.Colors().Warning
 		case savedAssocCount > 0:
 			statusText = fmt.Sprintf("%d Saved", savedAssocCount)
-			statusColor = color.NRGBA{R: 174, G: 190, B: 214, A: 255}
+			statusColor = kit.Colors().Info
 		}
 	case currentAssocExists:
 		if saved, ok := assocSavedByExt[currentAssocExt]; ok && saved.AppPath == currentAssoc.AppPath {
 			statusText = "Saved"
 		} else {
 			statusText = "Pending"
-			statusColor = color.NRGBA{R: 222, G: 190, B: 122, A: 255}
+			statusColor = kit.Colors().Warning
 		}
 	case currentAssocSaved:
 		statusText = "Pending"
-		statusColor = color.NRGBA{R: 222, G: 190, B: 122, A: 255}
+		statusColor = kit.Colors().Warning
 	case currentAssocExt != "":
 		statusText = "New"
 		statusColor = viewerSettingsSectionStyleFor("p1").BadgeText
@@ -7599,7 +6625,7 @@ func (ui *UI) layoutSettingsAssociationsTab(th *material.Theme, gtx layout.Conte
 			lbl := material.Caption(th, "Browse copies a known app path into the editor; Add or Update queues it until Save.")
 			lbl.Font.Typeface = ui.interfaceTypeface()
 			lbl.TextSize = ui.scaleModalFontSize(9)
-			lbl.Color = hintColor
+			lbl.Color = kit.Colors().TextHint
 			lbl.MaxLines = 1
 			lbl.Truncator = "..."
 			return lbl.Layout(gtx)
@@ -7610,14 +6636,14 @@ func (ui *UI) layoutSettingsAssociationsTab(th *material.Theme, gtx layout.Conte
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return fixedWidth(gtx, gtx.Dp(unit.Dp(108)), func(gtx layout.Context) layout.Dimensions {
+					return kit.FixedWidth(gtx, gtx.Dp(unit.Dp(108)), func(gtx layout.Context) layout.Dimensions {
 						ed := material.Editor(th, &st.viewAssocExtEdit, "mp3")
 						ed.Font.Typeface = ui.interfaceTypeface()
 						ed.TextSize = ui.scaleModalFontSize(10)
-						ed.Color = txtColor
-						ed.HintColor = hintColor
-						dims := ui.layoutEditorWithContextMenu(th, gtx, "settings-view-assoc-ext", &st.viewAssocExtEdit, true, func(gtx layout.Context) layout.Dimensions {
-							return layoutNeutralEditorBox(gtx, gtx.Focused(&st.viewAssocExtEdit), true, ed.Layout)
+						ed.Color = kit.Colors().Text
+						ed.HintColor = kit.Colors().TextHint
+						dims := ui.layoutEditorWithContextMenu(gtx, "settings-view-assoc-ext", &st.viewAssocExtEdit, true, func(gtx layout.Context) layout.Dimensions {
+							return kit.Field(gtx, gtx.Focused(&st.viewAssocExtEdit), true, ed.Layout)
 						})
 						st.applyPendingWidgetFocus(gtx, settingsKeyboardFocusAssociationsExt, &st.viewAssocExtEdit)
 						return dims
@@ -7667,10 +6693,10 @@ func (ui *UI) layoutSettingsAssociationsTab(th *material.Theme, gtx layout.Conte
 					ed := material.Editor(th, &st.viewAssocAppEdit, `C:\Program Files\App\player.exe`)
 					ed.Font.Typeface = ui.interfaceTypeface()
 					ed.TextSize = ui.scaleModalFontSize(10)
-					ed.Color = txtColor
-					ed.HintColor = hintColor
-					dims := ui.layoutEditorWithContextMenu(th, gtx, "settings-view-assoc-app", &st.viewAssocAppEdit, true, func(gtx layout.Context) layout.Dimensions {
-						return layoutNeutralEditorBox(gtx, gtx.Focused(&st.viewAssocAppEdit), true, ed.Layout)
+					ed.Color = kit.Colors().Text
+					ed.HintColor = kit.Colors().TextHint
+					dims := ui.layoutEditorWithContextMenu(gtx, "settings-view-assoc-app", &st.viewAssocAppEdit, true, func(gtx layout.Context) layout.Dimensions {
+						return kit.Field(gtx, gtx.Focused(&st.viewAssocAppEdit), true, ed.Layout)
 					})
 					st.applyPendingWidgetFocus(gtx, settingsKeyboardFocusAssociationsApp, &st.viewAssocAppEdit)
 					return dims
@@ -7697,7 +6723,7 @@ func (ui *UI) layoutSettingsAssociationsTab(th *material.Theme, gtx layout.Conte
 				lbl := material.Caption(th, infoText)
 				lbl.Font.Typeface = ui.interfaceTypeface()
 				lbl.TextSize = ui.scaleModalFontSize(9)
-				lbl.Color = color.NRGBA{R: 152, G: 205, B: 152, A: 255}
+				lbl.Color = kit.Colors().Success
 				lbl.MaxLines = 2
 				lbl.Truncator = "..."
 				return lbl.Layout(gtx)
@@ -7712,18 +6738,18 @@ func (ui *UI) layoutSettingsViewerAssocPicker(th *material.Theme, gtx layout.Con
 	if gtx2.Constraints.Max.Y > maxH {
 		gtx2.Constraints.Max.Y = maxH
 	}
-	dims := fillRoundedBox(
+	dims := kit.FillRounded(
 		gtx2,
 		gtx2.Dp(unit.Dp(filePaneControlCornerDp)),
-		color.NRGBA{R: 18, G: 22, B: 30, A: 255},
-		color.NRGBA{R: 255, G: 255, B: 255, A: 18},
+		kit.Colors().Panel,
+		kit.Colors().Border,
 		func(gtx layout.Context) layout.Dimensions {
 			if len(programs) == 0 {
 				return layout.Inset{Left: unit.Dp(8), Right: unit.Dp(8), Top: unit.Dp(6), Bottom: unit.Dp(6)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					lbl := material.Caption(th, "No apps yet")
 					lbl.Font.Typeface = ui.interfaceTypeface()
 					lbl.TextSize = ui.scaleModalFontSize(9)
-					lbl.Color = hintColor
+					lbl.Color = kit.Colors().TextHint
 					return lbl.Layout(gtx)
 				})
 			}
@@ -7738,7 +6764,7 @@ func (ui *UI) layoutSettingsViewerAssocPicker(th *material.Theme, gtx layout.Con
 						lbl := material.Caption(th, fmt.Sprintf("%d similar apps, then all apps", matchCount))
 						lbl.Font.Typeface = ui.interfaceTypeface()
 						lbl.TextSize = ui.scaleModalFontSize(9)
-						lbl.Color = hintColor
+						lbl.Color = kit.Colors().TextHint
 						lbl.MaxLines = 1
 						lbl.Truncator = "..."
 						return lbl.Layout(gtx)
@@ -7760,17 +6786,7 @@ func (ui *UI) layoutSettingsViewerAssocPicker(th *material.Theme, gtx layout.Con
 							}
 						}
 						selected := strings.EqualFold(program.AppPath, currentAppPath)
-						bg := color.NRGBA{A: 0}
-						if selected {
-							bg = color.NRGBA{R: 80, G: 120, B: 220, A: 45}
-							if rowFocused {
-								bg = color.NRGBA{R: 92, G: 132, B: 228, A: 62}
-							}
-						} else if rowFocused {
-							bg = color.NRGBA{R: 74, G: 108, B: 182, A: 52}
-						} else if click.Hovered() {
-							bg = color.NRGBA{R: 255, G: 255, B: 255, A: 10}
-						}
+						bg := kit.RowFill(selected, click.Hovered(), rowFocused)
 						dims := layoutSettingsPickerRowBackground(gtx, bg, func(gtx layout.Context) layout.Dimensions {
 							return click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 								return layout.Inset{Left: unit.Dp(8), Right: unit.Dp(8), Top: unit.Dp(5), Bottom: unit.Dp(5)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -7782,19 +6798,19 @@ func (ui *UI) layoutSettingsViewerAssocPicker(th *material.Theme, gtx layout.Con
 											lbl.Font.Typeface = ui.interfaceTypeface()
 											lbl.Font.Weight = font.Medium
 											lbl.TextSize = ui.scaleModalFontSize(10)
-											lbl.Color = txtColor
+											lbl.Color = kit.Colors().Text
 											lbl.MaxLines = 1
 											lbl.Truncator = "..."
-											return layoutVCenteredLabel(gtx, lbl)
+											return kit.CenteredLabel(gtx, lbl)
 										}),
 										layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 											lbl := material.Caption(th, program.AppPath)
 											lbl.Font.Typeface = ui.interfaceTypeface()
 											lbl.TextSize = ui.scaleModalFontSize(8)
-											lbl.Color = hintColor
+											lbl.Color = kit.Colors().TextHint
 											lbl.MaxLines = 1
 											lbl.Truncator = "..."
-											return layoutVCenteredLabel(gtx, lbl)
+											return kit.CenteredLabel(gtx, lbl)
 										}),
 									)
 								})
@@ -7814,91 +6830,30 @@ func (ui *UI) layoutSettingsViewerAssocPicker(th *material.Theme, gtx layout.Con
 	return dims
 }
 
-func (ui *UI) layoutSettingsModalFooter(th *material.Theme, gtx layout.Context, st *settingsModalState) layout.Dimensions {
-	hoverFooterKey := ""
-	if st.cancelClick.Hovered() {
-		hoverFooterKey = "cancel"
-	}
-	if st.saveClick.Hovered() {
-		hoverFooterKey = "save"
-	}
-	st.setFooterHover(hoverFooterKey, gtx.Now)
-	hoverCancel, hoverAnimCancel := st.footerHoverFill(gtx.Now, "cancel")
-	hoverSave, hoverAnimSave := st.footerHoverFill(gtx.Now, "save")
-	pulseCancel, pulseAnimCancel := st.footerPulseFill(gtx.Now, "cancel")
-	pulseSave, pulseAnimSave := st.footerPulseFill(gtx.Now, "save")
-	cancelVisual := st.footerActionVisualState(settingsFooterActionCancel)
-	saveVisual := st.footerActionVisualState(settingsFooterActionSave)
-	saveLabel := st.saveLabel()
-	if hoverAnimCancel || hoverAnimSave || pulseAnimCancel || pulseAnimSave {
-		gtx.Execute(op.InvalidateCmd{})
-	}
-
-	gtx.Constraints.Min.X = gtx.Constraints.Max.X
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(layoutDialogHorizontalDivider),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(7)}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			if st.errText == "" {
-				return layout.Dimensions{}
-			}
-			return layout.Inset{Bottom: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				lbl := material.Caption(th, st.errText)
-				lbl.Font.Typeface = ui.interfaceTypeface()
-				lbl.TextSize = ui.scaleModalFontSize(9)
-				lbl.Color = color.NRGBA{R: 255, G: 170, B: 170, A: 255}
-				lbl.MaxLines = 2
-				lbl.Truncator = "..."
-				return layout.W.Layout(gtx, lbl.Layout)
-			})
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return ui.layoutDialogActionPairState(
-					th,
-					gtx,
-					&st.cancelClick,
-					"Cancel",
-					hoverCancel,
-					pulseCancel,
-					false,
-					&st.saveClick,
-					saveLabel,
-					hoverSave,
-					pulseSave,
-					false,
-					cancelVisual,
-					saveVisual,
-				)
-			})
-		}),
-	)
-}
-
-func (ui *UI) layoutSettingsConfigEditor(th *material.Theme, gtx layout.Context, st *settingsModalState, scrollbarStyle material.ScrollbarStyle) (layout.Dimensions, editorScrollMetrics, bool) {
+func (ui *UI) layoutSettingsConfigEditor(th *material.Theme, gtx layout.Context, st *settingsModalState, scrollbarStyle material.ScrollbarStyle) (layout.Dimensions, kit.ScrollRange, bool) {
 	if st == nil {
-		return layout.Dimensions{}, editorScrollMetrics{}, false
+		return layout.Dimensions{}, kit.ScrollRange{}, false
 	}
 	editorDims := layout.Dimensions{}
-	metrics := editorScrollMetrics{}
+	metrics := kit.ScrollRange{}
 	scrollable := false
-	dims := fixedHeight(gtx, gtx.Constraints.Max.Y, func(gtx layout.Context) layout.Dimensions {
+	dims := kit.FixedHeight(gtx, gtx.Constraints.Max.Y, func(gtx layout.Context) layout.Dimensions {
 		return layout.Stack{Alignment: layout.NE}.Layout(gtx,
 			layout.Stacked(func(gtx layout.Context) layout.Dimensions {
 				ed := material.Editor(th, &st.configEdit, "")
 				ed.Font.Typeface = ui.interfaceTypeface()
 				ed.TextSize = ui.scaleModalFontSize(10)
-				ed.Color = txtColor
-				ed.HintColor = hintColor
+				ed.Color = kit.Colors().Text
+				ed.HintColor = kit.Colors().TextHint
 				editorFocused := gtx.Focused(&st.configEdit) || st.focus == settingsKeyboardFocusConfigEditor || st.focusPending == settingsKeyboardFocusConfigEditor
-				editorDims = ui.layoutEditorWithContextMenu(th, gtx, "settings-config", &st.configEdit, true, func(gtx layout.Context) layout.Dimensions {
+				editorDims = ui.layoutEditorWithContextMenu(gtx, "settings-config", &st.configEdit, true, func(gtx layout.Context) layout.Dimensions {
 					gtx.Constraints.Min.X = gtx.Constraints.Max.X
-					return fixedHeight(gtx, gtx.Constraints.Max.Y, func(gtx layout.Context) layout.Dimensions {
-						return layoutNeutralEditorBox(gtx, editorFocused, true, ed.Layout)
+					return kit.FixedHeight(gtx, gtx.Constraints.Max.Y, func(gtx layout.Context) layout.Dimensions {
+						return kit.Field(gtx, editorFocused, true, ed.Layout)
 					})
 				})
 				st.applyPendingWidgetFocus(gtx, settingsKeyboardFocusConfigEditor, &st.configEdit)
-				metrics, scrollable = editorVerticalScrollMetrics(&st.configEdit)
+				metrics, scrollable = kit.EditorScroll(&st.configEdit)
 				return editorDims
 			}),
 			layout.Stacked(func(gtx layout.Context) layout.Dimensions {
@@ -7916,8 +6871,8 @@ func (ui *UI) layoutSettingsConfigEditor(th *material.Theme, gtx layout.Context,
 					trackH = 1
 				}
 				return layout.Inset{Top: unit.Dp(2), Bottom: unit.Dp(2), Right: unit.Dp(2)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return fixedWidth(gtx, gtx.Dp(scrollbarStyle.Width()), func(gtx layout.Context) layout.Dimensions {
-						return fixedHeight(gtx, trackH, func(gtx layout.Context) layout.Dimensions {
+					return kit.FixedWidth(gtx, gtx.Dp(scrollbarStyle.Width()), func(gtx layout.Context) layout.Dimensions {
+						return kit.FixedHeight(gtx, trackH, func(gtx layout.Context) layout.Dimensions {
 							return scrollbarStyle.Layout(gtx, layout.Vertical, start, end)
 						})
 					})
@@ -7935,7 +6890,7 @@ func (ui *UI) layoutSettingsConfigTab(th *material.Theme, gtx layout.Context, st
 			lbl := material.Caption(th, "Edit hexone.yaml directly")
 			lbl.Font.Typeface = ui.interfaceTypeface()
 			lbl.TextSize = ui.scaleModalFontSize(9)
-			lbl.Color = hintColor
+			lbl.Color = kit.Colors().TextHint
 			return lbl.Layout(gtx)
 		}),
 		layout.Rigid(layout.Spacer{Height: unit.Dp(3)}.Layout),
@@ -7945,15 +6900,15 @@ func (ui *UI) layoutSettingsConfigTab(th *material.Theme, gtx layout.Context, st
 					lbl := material.Caption(th, "Located at:")
 					lbl.Font.Typeface = ui.interfaceTypeface()
 					lbl.TextSize = ui.scaleModalFontSize(9)
-					lbl.Color = hintColor
+					lbl.Color = kit.Colors().TextHint
 					return lbl.Layout(gtx)
 				}),
 				layout.Rigid(layout.Spacer{Width: unit.Dp(6)}.Layout),
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					return fillFlatBox(
+					return kit.FillFlat(
 						gtx,
-						color.NRGBA{R: 26, G: 29, B: 34, A: 255},
-						color.NRGBA{R: 128, G: 152, B: 196, A: 74},
+						kit.Colors().Field,
+						kit.Colors().Border,
 						func(gtx layout.Context) layout.Dimensions {
 							return layout.Inset{Left: unit.Dp(8), Right: unit.Dp(8), Top: unit.Dp(5), Bottom: unit.Dp(5)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 								lbl := ui.settingsConfigPathLabel(th, st, cfgPath)
@@ -7972,7 +6927,7 @@ func (ui *UI) layoutSettingsConfigTab(th *material.Theme, gtx layout.Context, st
 			dims, metrics, scrollable := ui.layoutSettingsConfigEditor(th, gtx, st, scrollbarStyle)
 			if scrollable {
 				if delta := st.configScrollbar.ScrollDistance(); delta != 0 {
-					editorScrollToVerticalOffset(&st.configEdit, metrics.Offset+int(delta*float32(metrics.Content)))
+					kit.ScrollEditorTo(&st.configEdit, metrics.Offset+int(delta*float32(metrics.Content)))
 					gtx.Execute(op.InvalidateCmd{})
 				}
 			}
@@ -7985,8 +6940,8 @@ func (ui *UI) settingsConfigPathLabel(th *material.Theme, st *settingsModalState
 	lbl := material.Body2(th, cfgPath)
 	lbl.Font.Typeface = ui.interfaceTypeface()
 	lbl.TextSize = ui.scaleModalFontSize(8)
-	lbl.Color = color.NRGBA{R: 194, G: 212, B: 255, A: 255}
-	lbl.SelectionColor = color.NRGBA{R: 80, G: 120, B: 220, A: 88}
+	lbl.Color = kit.Colors().Info
+	lbl.SelectionColor = kit.Colors().RowSelected
 	lbl.State = &st.configPathSelect
 	// File paths have many valid Unicode line-break opportunities (notably after
 	// a drive prefix), which can leave "C:" stranded on its own line. Pack the
@@ -8146,9 +7101,6 @@ func (ui *UI) applyConfigRuntime(now time.Time) {
 	ui.typeface = font.Typeface(ui.fmCfg.General.Typeface)
 	ui.textSize = fontSizeFromConfig(ui.fmCfg)
 	ui.applyTerminalShellRuntime()
-	if ui.tab2State != nil {
-		ui.tab2State.typeface = ui.interfaceTypeface()
-	}
 	ui.reloadFilePanesForConfig(now)
 	ui.refreshFileViewerNow(now)
 }

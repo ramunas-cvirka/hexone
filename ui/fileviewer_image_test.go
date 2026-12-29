@@ -189,11 +189,11 @@ func TestImagePreviewViewPrepareVisualScrollAnimatesTowardTarget(t *testing.T) {
 	if !anim {
 		t.Fatal("expected smooth image scroll animation")
 	}
-	if v.visualX <= 120 || v.visualX >= 180 {
-		t.Fatalf("visualX=%f want between 120 and 180", v.visualX)
+	if v.glideX.Pos <= 120 || v.glideX.Pos >= 180 {
+		t.Fatalf("visualX=%f want between 120 and 180", v.glideX.Pos)
 	}
-	if v.visualY <= 80 || v.visualY >= 140 {
-		t.Fatalf("visualY=%f want between 80 and 140", v.visualY)
+	if v.glideY.Pos <= 80 || v.glideY.Pos >= 140 {
+		t.Fatalf("visualY=%f want between 80 and 140", v.glideY.Pos)
 	}
 }
 

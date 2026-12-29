@@ -1315,9 +1315,9 @@ func TestRewriteConfigWithoutBackupRemovesSensitiveBackup(t *testing.T) {
 		t.Fatalf("write backup: %v", err)
 	}
 
-	cfg, err := decodeConfigData(legacy)
+	cfg, err := DecodeConfig(legacy)
 	if err != nil {
-		t.Fatalf("decodeConfigData: %v", err)
+		t.Fatalf("DecodeConfig: %v", err)
 	}
 	cfg.SSH.Setups[0].CredentialID = "credential-id"
 	if err := RewriteConfigWithoutBackup(path, cfg); err != nil {

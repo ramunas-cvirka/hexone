@@ -4,6 +4,7 @@
 package ui
 
 import (
+	"hexone/ui/kit"
 	"image"
 	"testing"
 	"time"
@@ -203,7 +204,7 @@ func TestStreamVerticalScrollbarDragUpdatesContentImmediately(t *testing.T) {
 	if got, want := v.dragTopLine, 42; got != want {
 		t.Fatalf("dragTopLine=%d want %d", got, want)
 	}
-	if got, want := v.visualTop, float32(42); got != want {
+	if got, want := v.glide.Pos, float64(42); got != want {
 		t.Fatalf("visualTop=%v want synced %v", got, want)
 	}
 }
@@ -308,11 +309,11 @@ func TestStreamPrepareVisualScrollAnimatesSmallStep(t *testing.T) {
 	v.syncVisualTop()
 	v.topLine = 2
 
-	if animating := v.prepareVisualScroll(now.Add(streamSmoothTick), true); !animating {
+	if animating := v.prepareVisualScroll(now.Add(kit.GlideTick), true); !animating {
 		t.Fatal("prepareVisualScroll should animate short viewer scroll steps")
 	}
-	if v.visualTop <= 0 || v.visualTop >= 2 {
-		t.Fatalf("visualTop=%v want between 0 and 2", v.visualTop)
+	if v.glide.Pos <= 0 || v.glide.Pos >= 2 {
+		t.Fatalf("visualTop=%v want between 0 and 2", v.glide.Pos)
 	}
 	if v.displayTop == 2 && v.displayY == 0 {
 		t.Fatalf("display state=%d/%d want interpolated position", v.displayTop, v.displayY)
@@ -330,11 +331,11 @@ func TestStreamPrepareVisualScrollSnapsLargeJump(t *testing.T) {
 	v.syncVisualTop()
 	v.topLine = 20
 
-	if animating := v.prepareVisualScroll(now.Add(streamSmoothTick), true); animating {
+	if animating := v.prepareVisualScroll(now.Add(kit.GlideTick), true); animating {
 		t.Fatal("prepareVisualScroll should snap instead of animating large jumps")
 	}
-	if v.visualTop != 20 {
-		t.Fatalf("visualTop=%v want 20", v.visualTop)
+	if v.glide.Pos != 20 {
+		t.Fatalf("visualTop=%v want 20", v.glide.Pos)
 	}
 	if v.displayTop != 20 || v.displayY != 0 {
 		t.Fatalf("display state=%d/%d want snapped 20/0", v.displayTop, v.displayY)
@@ -356,11 +357,11 @@ func TestStreamPrepareVisualScrollSnapsDuringSelectionAutoScroll(t *testing.T) {
 	v.syncVisualTop()
 	v.topLine = 7
 
-	if animating := v.prepareVisualScroll(now.Add(streamSmoothTick), true); animating {
+	if animating := v.prepareVisualScroll(now.Add(kit.GlideTick), true); animating {
 		t.Fatal("selection autoscroll should bypass smooth scrolling")
 	}
-	if v.visualTop != 7 {
-		t.Fatalf("visualTop=%v want snapped target 7", v.visualTop)
+	if v.glide.Pos != 7 {
+		t.Fatalf("visualTop=%v want snapped target 7", v.glide.Pos)
 	}
 	if v.displayTop != 7 || v.displayY != 0 {
 		t.Fatalf("display state=%d/%d want snapped 7/0", v.displayTop, v.displayY)
@@ -391,14 +392,14 @@ func TestStreamRunAutoScrollSnapsVisualTopBeforeRender(t *testing.T) {
 	if v.topLine != 5 {
 		t.Fatalf("topLine=%d want 5", v.topLine)
 	}
-	if v.visualTop != 1 {
-		t.Fatalf("visualTop=%v want preserved previous display position 1", v.visualTop)
+	if v.glide.Pos != 1 {
+		t.Fatalf("visualTop=%v want preserved previous display position 1", v.glide.Pos)
 	}
 	if animating := v.prepareVisualScroll(now, true); animating {
 		t.Fatal("selection autoscroll should not schedule a smooth animation")
 	}
-	if v.visualTop != 5 {
-		t.Fatalf("visualTop=%v want snapped logical top 5", v.visualTop)
+	if v.glide.Pos != 5 {
+		t.Fatalf("visualTop=%v want snapped logical top 5", v.glide.Pos)
 	}
 }
 
@@ -413,8 +414,8 @@ func TestTextOffsetFromPointUsesDisplayedSmoothScrollState(t *testing.T) {
 		charW:        8,
 	}
 	v.rebuildLineOffsets()
-	v.visualTop = 1.5
-	v.visualReady = true
+	v.glide.Pos = 1.5
+	v.glide.Ready = true
 	v.updateDisplayState()
 
 	if got, want := v.textOffsetFromPoint(image.Pt(1, 1)), v.lineByteStart(1); got != want {

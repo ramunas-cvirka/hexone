@@ -4,6 +4,7 @@
 package table
 
 import (
+	"hexone/ui/kit"
 	"image"
 	"image/color"
 	"testing"
@@ -122,6 +123,26 @@ func TestApplyRowForegroundRespectsPreserveColor(t *testing.T) {
 	got = applyRowForeground(base, &fg)
 	if got.Color != fg {
 		t.Fatalf("applyRowForeground color=%v want row fg %v", got.Color, fg)
+	}
+}
+
+func TestColoursAreReadableOnAHighlightedRow(t *testing.T) {
+	navy, cream := color.NRGBA{R: 14, G: 70, B: 110, A: 255}, color.NRGBA{R: 255, G: 244, B: 214, A: 255}
+	dark, ochre := color.NRGBA{R: 18, G: 10, A: 255}, color.NRGBA{R: 130, G: 90, A: 255}
+	style := CellStyle{Color: dark, PreserveColor: true, SuffixColor: ochre, SuffixPreserveColor: true}
+
+	st, icon := fitToRow(style, LeadingIcon{Color: ochre}, navy, &cream)
+	if st.Color != cream || st.SuffixColor != cream {
+		t.Errorf("the name is %v and its suffix %v, want the row's %v", st.Color, st.SuffixColor, cream)
+	}
+	if got := kit.Contrast(icon.Color, navy); got < 3 {
+		t.Errorf("the icon has contrast %.2f", got)
+	}
+	if st, _ := fitToRow(style, LeadingIcon{}, navy, nil); kit.Contrast(st.Color, navy) < 4.5 {
+		t.Errorf("without a colour of the row the name is %v", st.Color)
+	}
+	if st, icon := fitToRow(style, LeadingIcon{Color: ochre}, color.NRGBA{}, nil); st != style || icon.Color != ochre {
+		t.Error("a plain row changed the colours")
 	}
 }
 

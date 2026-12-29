@@ -4,6 +4,7 @@
 package ui
 
 import (
+	"hexone/ui/kit"
 	"image"
 	"image/color"
 	"path/filepath"
@@ -30,7 +31,7 @@ func TestFunctionBarKeyTextUsesDistinctHighContrastColor(t *testing.T) {
 	if keyColor == labelColor {
 		t.Fatal("function-key and action labels should use different colors")
 	}
-	if got := contrastScore(barBackground, keyColor); got < 7 {
+	if got := kit.Contrast(barBackground, keyColor); got < 7 {
 		t.Fatalf("function-key contrast ratio=%0.2f want at least 7", got)
 	}
 	if keyColor.A != labelColor.A {

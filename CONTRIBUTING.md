@@ -11,22 +11,22 @@ abstraction.
 ## Before you write a widget, look for the helper
 
 The single most common mistake in this codebase is re-implementing a visual
-primitive that already exists, because the helpers live in feature files rather
-than an obvious home. Check these first:
+primitive that already exists. They live in the design kit, `ui/kit`. Check it
+first:
 
-| Helper | Lives in | Does |
-| --- | --- | --- |
-| `fillRoundedClipBox(gtx, radius, bg, border, w)` | `filepane_popup.go` | Rounded panel with background and border — every popup and menu card |
-| `fixedWidth(gtx, w, wid)` / `fixedHeight(gtx, h, w)` | `protocol_analyzer.go` / `layout.go` | Pin one axis of a widget |
-| `measureLabelUnconstrained(gtx, lbl)` | `protocol_analyzer.go` | Measure text without laying it out — for sizing to content |
-| `scaleColorAlpha(c, alpha)` | `filepane_popup.go` | Fade a colour for animated popups |
-| `mixNRGBA(a, b, t)` | see `grep` | Blend two colours |
-| `clamp01(v)` | see `grep` | Clamp a float to 0..1 |
+| Helper | Does |
+| --- | --- |
+| `kit.Dialog{…}.Layout` | A modal dialog: the dimmed backdrop, the card and its place |
+| `kit.FillRoundedClip(gtx, radius, bg, border, w)` | Rounded panel with background and border — every popup and menu card |
+| `kit.Strip` | A strip of tabs that scrolls, for panes, terminals and requests |
+| `kit.FixedWidth(gtx, w, wid)` / `kit.FixedHeight(gtx, h, w)` | Pin one axis of a widget |
+| `kit.MeasureLabel(gtx, lbl)` | Measure text without laying it out — for sizing to content |
+| `kit.Mix`, `kit.Fade`, `kit.WithAlpha` | Blend a colour, fade it, or set its opacity |
+| `kit.Quiet(text, surface, amount)` | Quieter text that is still readable on its surface |
+| `kit.Contrast(a, b)` | The contrast of two colours, for tests |
 
-Yes, a generic helper like `fixedWidth` living in `protocol_analyzer.go` is
-wrong. Until that is fixed, `grep -rn "^func fixedWidth" ui/` is faster than
-writing a new one. **If you catch yourself writing a rounded box with a border,
-stop and use `fillRoundedClipBox`.**
+**If you catch yourself writing a rounded box with a border, stop and use
+`kit.FillRoundedClip`.** If a primitive is missing, add it to the kit.
 
 Compare `layoutFileViewerContextMenuCard` and `layoutTerminalContextMenuCard`:
 two features, same visual, both thin compositions over the same primitives.
@@ -35,10 +35,14 @@ that re-draws.
 
 ## Colours come from a theme accessor, never a literal
 
-Each visual area has a theme struct and an accessor on `UI`:
-`ui.fileViewerTheme()`, `ui.filePanePopupTheme()`, `ui.hexASCIITabTheme()`.
-They resolve user configuration from `fm.Config`. Hard-coding a colour bypasses
-theming and the user's settings, so don't.
+Dialogs and tools take their colours from `kit.Colors()`, which returns the
+palette of the chosen theme. Areas that the user can colour have a theme struct
+and an accessor on `UI`: `ui.fileViewerTheme()`, `ui.filePanePopupTheme()`,
+`ui.hexASCIITabTheme()`. They resolve user configuration from `fm.Config`.
+Hard-coding a colour bypasses theming and the user's settings, so don't.
+
+Text needs a contrast of at least 4.5 to its surface in every theme, icons and
+disabled text 3. `ui/theme_contrast_test.go` checks it: add new colours there.
 
 Adding a colour means: field on the theme struct → default → resolution from
 config → settings UI if it should be user-facing.
@@ -56,8 +60,8 @@ Gio re-runs layout from the root every frame. So:
   apply it during the frame (see below).
 
 Prefer a new feature `*State` struct over new fields on `UI`. `UI` is already
-111 fields and 1013 methods; every field added there makes the eventual split
-into sub-packages harder.
+110 fields and 956 methods; every field added there makes the next part harder
+to move into a package of its own.
 
 ## Background work: start, sequence, pump
 

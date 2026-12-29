@@ -4,6 +4,7 @@
 package ui
 
 import (
+	"hexone/ui/highlight"
 	"os"
 	"path/filepath"
 	"strings"
@@ -80,7 +81,9 @@ func TestViewedFileChangeWakesIdleWindow(t *testing.T) {
 					t.Fatal("the change did not reload the file")
 				}
 			}
-			st.loadCancel()
+			if st.loadCancel != nil { // The load may have ended within the last frame.
+				st.loadCancel()
+			}
 		})
 	}
 }
@@ -103,7 +106,13 @@ func TestClosedViewerIsNotWatched(t *testing.T) {
 // draw a frame by then, so the worker has to ask for one.
 func TestSyntaxColoursWakeIdleWindow(t *testing.T) {
 	source := "package p\n" + strings.Repeat("func f() string { return \"text\" }\n", 5_000)
-	ui := openLocalViewer(t, "big.go", []byte(source))
+	wakes := make(chan struct{}, 64)
+	ui := openLocalViewerWaking(t, "big.go", []byte(source), func() {
+		select {
+		case wakes <- struct{}{}:
+		default: // A full channel wakes the window already.
+		}
+	})
 	st := ui.fileViewer
 	timeout := time.After(20 * time.Second)
 	pumpUntil := func(what string, next <-chan struct{}, done func() bool) {
@@ -118,15 +127,15 @@ func TestSyntaxColoursWakeIdleWindow(t *testing.T) {
 	}
 	ticks := make(chan struct{})
 	close(ticks)
-	coloured := func() bool { return st.stream.syntax.ready() }
+	coloured := func() bool { return st.stream.syntax.Ready() }
 	pumpUntil("the first colours", ticks, coloured)
 
-	wakes := make(chan struct{}, 64)
-	ui.SetInvalidateFunc(func() { wakes <- struct{}{} })
-	t.Cleanup(ui.Close)
+	for len(wakes) > 0 {
+		<-wakes
+	}
 	ui.startFileViewerLoad(time.Now())
 	pumpUntil("the text", ticks, func() bool { return !st.loading })
-	st.stream.syntax = viewerSyntaxDocument{}
+	st.stream.syntax = highlight.Document{}
 	pumpUntil("the colours to wake the window", wakes, coloured)
 }
 

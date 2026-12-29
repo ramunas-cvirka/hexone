@@ -32,6 +32,7 @@ const (
 )
 
 type ColorsConfig struct {
+	Theme               string               `yaml:"theme,omitempty"`
 	FilePaneBackground  string               `yaml:"file_pane_background"`
 	FilePaneText        string               `yaml:"file_pane_text"`
 	Hover               string               `yaml:"hover"`

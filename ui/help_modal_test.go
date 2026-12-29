@@ -92,11 +92,9 @@ func TestHelpModalSetActiveSectionTracksAnimation(t *testing.T) {
 	if st.activeSection != 2 {
 		t.Fatalf("activeSection=%d want 2", st.activeSection)
 	}
-	if st.sectionPrev != 0 {
-		t.Fatalf("sectionPrev=%d want 0", st.sectionPrev)
-	}
-	if st.sectionAnimAt != now {
-		t.Fatalf("sectionAnimAt=%v want %v", st.sectionAnimAt, now)
+	keys := []string{helpSectionKey(0), helpSectionKey(1), helpSectionKey(2)}
+	if at, moving := st.section.Position(now, helpSectionKey(st.activeSection), keys); at != 0 || !moving {
+		t.Fatalf("highlight at %v, moving=%v, want it to leave the first section", at, moving)
 	}
 	if !st.wantKeyFocus {
 		t.Fatal("setActiveSection should request keyboard focus")

@@ -9,11 +9,14 @@ import (
 	resources "hexone"
 	"hexone/filesys"
 	"hexone/fm"
+	"hexone/shells"
+	"hexone/ui/kit"
 	"image"
 	"image/color"
 	"io"
 	"math"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -32,47 +35,6 @@ import (
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 )
-
-func TestTerminalKeyBytesSpecialKeys(t *testing.T) {
-	tests := []struct {
-		name string
-		ev   key.Event
-		want string
-	}{
-		{
-			name: "enter",
-			ev:   key.Event{Name: key.NameEnter, State: key.Press},
-			want: "\r",
-		},
-		{
-			name: "shift tab",
-			ev:   key.Event{Name: key.NameTab, State: key.Press, Modifiers: key.ModShift},
-			want: "\x1b[Z",
-		},
-		{
-			name: "up",
-			ev:   key.Event{Name: key.NameUpArrow, State: key.Press},
-			want: "\x1b[A",
-		},
-		{
-			name: "ctrl c",
-			ev:   key.Event{Name: "C", State: key.Press, Modifiers: key.ModCtrl},
-			want: "\x03",
-		},
-		{
-			name: "alt x",
-			ev:   key.Event{Name: "x", State: key.Press, Modifiers: key.ModAlt},
-			want: "\x1bx",
-		},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := string(terminalKeyBytes(tc.ev)); got != tc.want {
-				t.Fatalf("terminalKeyBytes()=%q want %q", got, tc.want)
-			}
-		})
-	}
-}
 
 func TestTerminalCtrlCInterruptsEvenWithSelection(t *testing.T) {
 	st := newTerminalSession(nil)
@@ -146,27 +108,6 @@ func TestTerminalCtrlFOpenFindDoesNotReachShell(t *testing.T) {
 	}
 	if got := proc.String(); got != "" {
 		t.Fatalf("Ctrl+F reached shell as %q", got)
-	}
-}
-
-func TestTerminalApplicationCursorKeys(t *testing.T) {
-	if got, want := string(terminalKeyBytesForMode(key.Event{Name: key.NameUpArrow, State: key.Press}, true)), "\x1bOA"; got != want {
-		t.Fatalf("application up=%q want %q", got, want)
-	}
-	if got, want := string(terminalKeyBytesForMode(key.Event{Name: key.NameDownArrow, State: key.Press}, true)), "\x1bOB"; got != want {
-		t.Fatalf("application down=%q want %q", got, want)
-	}
-	if got, want := string(terminalKeyBytesForMode(key.Event{Name: key.NameRightArrow, State: key.Press}, true)), "\x1bOC"; got != want {
-		t.Fatalf("application right=%q want %q", got, want)
-	}
-	if got, want := string(terminalKeyBytesForMode(key.Event{Name: key.NameLeftArrow, State: key.Press}, true)), "\x1bOD"; got != want {
-		t.Fatalf("application left=%q want %q", got, want)
-	}
-	if got, want := string(terminalKeyBytesForMode(key.Event{Name: key.NameHome, State: key.Press}, true)), "\x1bOH"; got != want {
-		t.Fatalf("application home=%q want %q", got, want)
-	}
-	if got, want := string(terminalKeyBytesForMode(key.Event{Name: key.NameEnd, State: key.Press}, true)), "\x1bOF"; got != want {
-		t.Fatalf("application end=%q want %q", got, want)
 	}
 }
 
@@ -385,13 +326,13 @@ func TestTerminalTracksMouseModes(t *testing.T) {
 
 	st.writeOutput([]byte("\x1b[?1000h\x1b[?1006h"))
 	modes := st.terminalMouseModes()
-	if !modes.clicks || !modes.sgr || !st.terminalMouseReporting() {
+	if !modes.Clicks || !modes.SGR || !st.terminalMouseReporting() {
 		t.Fatalf("mouse modes after enable=%+v reporting=%v", modes, st.terminalMouseReporting())
 	}
 
 	st.writeOutput([]byte("\x1b[?1000l\x1b[?1006l"))
 	modes = st.terminalMouseModes()
-	if modes.clicks || modes.sgr || st.terminalMouseReporting() {
+	if modes.Clicks || modes.SGR || st.terminalMouseReporting() {
 		t.Fatalf("mouse modes after disable=%+v reporting=%v", modes, st.terminalMouseReporting())
 	}
 }
@@ -423,7 +364,7 @@ func TestTerminalShellRuntimeChangeRecreatesOpenTabs(t *testing.T) {
 	ui.terminalTabs = terminalTabSet{
 		sessions: []*terminalSession{first, second},
 		active:   1,
-		scroll:   1,
+		strip:    kit.Strip{Scroll: 1},
 	}
 	ui.terminal = second
 
@@ -471,115 +412,6 @@ func TestTerminalShellRuntimeChangeRecreatesOpenTabs(t *testing.T) {
 	}
 }
 
-func TestTerminalMouseReportBytes(t *testing.T) {
-	sgr := terminalMouseReportModes{clicks: true, sgr: true}
-	if got, want := string(terminalMouseReportBytes(0, 4, 9, false, false, 0, sgr)), "\x1b[<0;10;5M"; got != want {
-		t.Fatalf("sgr press=%q want %q", got, want)
-	}
-	if got, want := string(terminalMouseReportBytes(0, 4, 9, true, false, 0, sgr)), "\x1b[<0;10;5m"; got != want {
-		t.Fatalf("sgr release=%q want %q", got, want)
-	}
-	if got, want := string(terminalMouseReportBytes(0, 4, 9, false, true, key.ModShift|key.ModCtrl, sgr)), "\x1b[<52;10;5M"; got != want {
-		t.Fatalf("sgr motion=%q want %q", got, want)
-	}
-	if got, want := string(terminalMouseReportBytes(64, 0, 0, false, false, 0, sgr)), "\x1b[<64;1;1M"; got != want {
-		t.Fatalf("sgr wheel=%q want %q", got, want)
-	}
-
-	legacy := terminalMouseReportModes{clicks: true}
-	if got, want := string(terminalMouseReportBytes(0, 0, 0, false, false, 0, legacy)), "\x1b[M !!"; got != want {
-		t.Fatalf("legacy press=%q want %q", got, want)
-	}
-	if got, want := string(terminalMouseReportBytes(0, 0, 0, true, false, 0, legacy)), "\x1b[M#!!"; got != want {
-		t.Fatalf("legacy release=%q want %q", got, want)
-	}
-}
-
-func TestTerminalSelectAllKey(t *testing.T) {
-	if !terminalSelectAllKey(key.Event{Name: "A", State: key.Press, Modifiers: key.ModCtrl}) {
-		t.Fatal("Ctrl+A should select all")
-	}
-	if !terminalSelectAllKey(key.Event{Name: "a", State: key.Press, Modifiers: key.ModShortcut}) {
-		t.Fatal("Shortcut+A should select all")
-	}
-	if terminalSelectAllKey(key.Event{Name: "A", State: key.Press}) {
-		t.Fatal("plain A should not select all")
-	}
-}
-
-func TestTerminalCopyKey(t *testing.T) {
-	if terminalCopyKeyForGOOS(key.Event{Name: "C", State: key.Press, Modifiers: key.ModCtrl}, "linux") {
-		t.Fatal("plain Ctrl+C must remain available to interrupt the shell")
-	}
-	if !terminalCopyKeyForGOOS(key.Event{Name: "c", State: key.Press, Modifiers: key.ModCtrl | key.ModShift}, "linux") {
-		t.Fatal("Ctrl+Shift+C should copy terminal selection on Linux")
-	}
-	if !terminalCopyKeyForGOOS(key.Event{Name: "c", State: key.Press, Modifiers: key.ModCommand}, "darwin") {
-		t.Fatal("Command+C should copy terminal selection on macOS")
-	}
-	if terminalCopyKey(key.Event{Name: "C", State: key.Press}) {
-		t.Fatal("plain C should not copy")
-	}
-}
-
-func TestTerminalInterruptKeyUsesPlatformShortcuts(t *testing.T) {
-	tests := []struct {
-		name string
-		goos string
-		mods key.Modifiers
-		want bool
-	}{
-		{name: "macOS Ctrl+C", goos: "darwin", mods: key.ModCtrl, want: true},
-		{name: "Linux Ctrl+C", goos: "linux", mods: key.ModCtrl, want: true},
-		{name: "Windows Ctrl+C", goos: "windows", mods: key.ModCtrl, want: true},
-		{name: "macOS Command+C", goos: "darwin", mods: key.ModCommand, want: true},
-		{name: "Linux Command+C", goos: "linux", mods: key.ModCommand, want: false},
-		{name: "Windows Command+C", goos: "windows", mods: key.ModCommand, want: false},
-		{name: "macOS Ctrl+Shift+C", goos: "darwin", mods: key.ModCtrl | key.ModShift, want: false},
-		{name: "Linux Ctrl+Shift+C", goos: "linux", mods: key.ModCtrl | key.ModShift, want: false},
-		{name: "Windows Ctrl+Shift+C", goos: "windows", mods: key.ModCtrl | key.ModShift, want: false},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			ev := key.Event{Name: "C", State: key.Press, Modifiers: tc.mods}
-			if got := terminalInterruptKeyForGOOS(ev, tc.goos); got != tc.want {
-				t.Fatalf("terminalInterruptKeyForGOOS(%q)=%t want %t", tc.goos, got, tc.want)
-			}
-		})
-	}
-}
-
-func TestTerminalPasteKey(t *testing.T) {
-	if !terminalPasteKey(key.Event{Name: "V", State: key.Press, Modifiers: key.ModCtrl}) {
-		t.Fatal("Ctrl+V should paste")
-	}
-	if !terminalPasteKey(key.Event{Name: "v", State: key.Press, Modifiers: key.ModShortcut}) {
-		t.Fatal("Shortcut+V should paste")
-	}
-	if terminalPasteKey(key.Event{Name: "V", State: key.Press}) {
-		t.Fatal("plain V should not paste")
-	}
-}
-
-func TestTerminalClearBufferKeyUsesPlatformConvention(t *testing.T) {
-	if !terminalClearBufferKeyForGOOS(key.Event{Name: "K", State: key.Press, Modifiers: key.ModCommand}, "darwin") {
-		t.Fatal("Command+K should clear the terminal on macOS")
-	}
-	if !terminalClearBufferKeyForGOOS(key.Event{Name: "K", State: key.Press, Modifiers: key.ModCtrl | key.ModShift}, "windows") {
-		t.Fatal("Ctrl+Shift+K should clear the terminal on Windows")
-	}
-	if !terminalClearBufferKeyForGOOS(key.Event{Name: "k", State: key.Press, Modifiers: key.ModCtrl | key.ModShift}, "linux") {
-		t.Fatal("Ctrl+Shift+K should clear the terminal on Linux")
-	}
-	if terminalClearBufferKeyForGOOS(key.Event{Name: "K", State: key.Press, Modifiers: key.ModCtrl}, "linux") {
-		t.Fatal("plain Ctrl+K must remain available to the shell")
-	}
-	if got := terminalKeyBytes(key.Event{Name: "K", State: key.Press, Modifiers: key.ModCtrl}); !bytes.Equal(got, []byte{0x0b}) {
-		t.Fatalf("plain Ctrl+K=%v want shell kill-line byte", got)
-	}
-}
-
 func TestTerminalClearBufferClearsViewportAndScrollback(t *testing.T) {
 	st := newTerminalSession(nil)
 	st.parserMu.Lock()
@@ -617,67 +449,6 @@ func TestTerminalClearBufferClearsViewportAndScrollback(t *testing.T) {
 	st.viewMu.Unlock()
 	if scrollOffset != 0 || selectionActive {
 		t.Fatalf("scroll offset=%d selection active=%v after clear", scrollOffset, selectionActive)
-	}
-}
-
-func TestTerminalPasteBytesNormalizeLineEndings(t *testing.T) {
-	got := string(terminalPasteBytes("one\r\ntwo\nthree\rfour", false))
-	want := "one\rtwo\rthree\rfour"
-	if got != want {
-		t.Fatalf("plain paste bytes=%q want %q", got, want)
-	}
-
-	got = string(terminalPasteBytes("one\r\ntwo\nthree\rfour", true))
-	want = "\x1b[200~one\ntwo\nthree\nfour\x1b[201~"
-	if got != want {
-		t.Fatalf("bracketed paste bytes=%q want %q", got, want)
-	}
-
-	if got := terminalPasteBytes("\x00", false); got != nil {
-		t.Fatalf("empty sanitized paste=%q want nil", string(got))
-	}
-}
-
-func TestTerminalNormalizeC1Controls(t *testing.T) {
-	got := terminalNormalizeC1Controls([]byte{'a', 0x9b, '2', 'K', 0x9d, '0', 0x9c, 'z'})
-	want := []byte{'a', 0x1b, '[', '2', 'K', 0x1b, ']', '0', 0x1b, '\\', 'z'}
-	if string(got) != string(want) {
-		t.Fatalf("normalized=%q want %q", got, want)
-	}
-	plain := []byte("plain")
-	if normalized := terminalNormalizeC1Controls(plain); string(normalized) != "plain" {
-		t.Fatalf("plain normalized=%q", normalized)
-	}
-	unicodeGlyphs := []byte("⠋ ✔ Bottle")
-	if normalized := terminalNormalizeC1Controls(unicodeGlyphs); string(normalized) != string(unicodeGlyphs) {
-		t.Fatalf("unicode normalized=%q want %q", normalized, unicodeGlyphs)
-	}
-	mcBoxGlyphs := []byte("╔══╗ ║ │")
-	if normalized := terminalNormalizeC1Controls(mcBoxGlyphs); string(normalized) != string(mcBoxGlyphs) {
-		t.Fatalf("mc box glyphs normalized=%q want %q", normalized, mcBoxGlyphs)
-	}
-	boxAfterControl := terminalNormalizeC1Controls(append([]byte{0x9b, 'H'}, []byte("╔══╗")...))
-	if got, want := string(boxAfterControl), "\x1b[H╔══╗"; got != want {
-		t.Fatalf("mc box glyphs after C1 normalized=%q want %q", got, want)
-	}
-	var norm terminalOutputNormalizer
-	split := append([]byte{}, norm.normalize([]byte{0xe2})...)
-	split = append(split, norm.normalize([]byte{0x9c, 0x94, 0x9b, 'B'})...)
-	if got, want := string(split), "✔\x1b[B"; got != want {
-		t.Fatalf("split UTF-8/C1 normalized=%q want %q", got, want)
-	}
-	var utf8C1Norm terminalOutputNormalizer
-	splitC1 := append([]byte{}, utf8C1Norm.normalize([]byte{0xc2})...)
-	splitC1 = append(splitC1, utf8C1Norm.normalize([]byte{0x9b, 'B'})...)
-	if got, want := string(splitC1), "\x1b[B"; got != want {
-		t.Fatalf("split UTF-8 encoded C1 normalized=%q want %q", got, want)
-	}
-	var boxNorm terminalOutputNormalizer
-	splitBox := append([]byte{}, boxNorm.normalize([]byte{0xe2})...)
-	splitBox = append(splitBox, boxNorm.normalize([]byte{0x95})...)
-	splitBox = append(splitBox, boxNorm.normalize([]byte{0x90, 0x9b, 'A'})...)
-	if got, want := string(splitBox), "═\x1b[A"; got != want {
-		t.Fatalf("split box UTF-8/C1 normalized=%q want %q", got, want)
 	}
 }
 
@@ -812,7 +583,7 @@ func TestTerminalScrollRegionIncludesBottomRow(t *testing.T) {
 	b.WriteString("title")
 	for i := 1; i <= 22; i++ {
 		b.WriteString("\r\nline")
-		b.WriteString(strconvItoa(i))
+		b.WriteString(strconv.Itoa(i))
 	}
 	b.WriteString("\r\nstatus")
 	b.WriteString("\x1b[2;23r\x1b[2;1H\x1b[3M")
@@ -1025,31 +796,6 @@ func assertTerminalCellBGIndex(t *testing.T, cell headlessterm.Cell, index int) 
 	}
 	if cell.Char != ' ' {
 		t.Fatalf("cell char=%q want space", cell.Char)
-	}
-}
-
-func TestTerminalBoxDrawingSpecCoversMCGlyphs(t *testing.T) {
-	for _, r := range "─│┌┐└┘├┤┬┴┼═║╔╗╚╝╠╣╦╩╬╟╢" {
-		if _, ok := terminalBoxSpec(r); !ok {
-			t.Fatalf("terminalBoxSpec(%q) not covered", r)
-		}
-	}
-	if _, ok := terminalBoxSpec('P'); ok {
-		t.Fatal("plain letters should not be treated as box drawing")
-	}
-	spec, ok := terminalBoxSpec('╟')
-	if !ok {
-		t.Fatal("mixed connector missing")
-	}
-	if spec.right != terminalBoxSingle || spec.up != terminalBoxDouble || spec.down != terminalBoxDouble || spec.left != terminalBoxNone {
-		t.Fatalf("╟ spec=%+v", spec)
-	}
-	spec, ok = terminalBoxSpec('╢')
-	if !ok {
-		t.Fatal("mixed connector missing")
-	}
-	if spec.left != terminalBoxSingle || spec.up != terminalBoxDouble || spec.down != terminalBoxDouble || spec.right != terminalBoxNone {
-		t.Fatalf("╢ spec=%+v", spec)
 	}
 }
 
@@ -1387,112 +1133,6 @@ func TestTerminalContextMenuPaneLabels(t *testing.T) {
 	}
 }
 
-func TestTerminalOSC7LocationParsesFileURI(t *testing.T) {
-	loc, ok := parseTerminalOSC7Location("file://alice@srv.test:2200/var/log/app%20one")
-	if !ok {
-		t.Fatal("expected OSC 7 file URI to parse")
-	}
-	if loc.User != "alice" || loc.Host != "srv.test" || loc.Port != 2200 || !loc.HasPort || loc.Dir != "/var/log/app one" {
-		t.Fatalf("loc=%+v", loc)
-	}
-}
-
-func TestTerminalOSC7LocationParsesProbePathLiterally(t *testing.T) {
-	loc, ok := parseTerminalOSC7Location("file://hexone-probe-123.invalid/var/log/app#one?raw%dir")
-	if !ok {
-		t.Fatal("expected terminal dir probe URI to parse")
-	}
-	if loc.Host != "hexone-probe-123.invalid" || loc.Dir != "/var/log/app#one?raw%dir" {
-		t.Fatalf("loc=%+v", loc)
-	}
-}
-
-func TestFindSSHSetupForTerminalOSC7RequiresUniqueMatch(t *testing.T) {
-	cfg := fm.DefaultConfig()
-	cfg.SSH.Setups = []fm.SSHSetup{
-		{Host: "srv.test", Port: 22, User: "alice", Password: "a"},
-		{Host: "srv.test", Port: 2222, User: "bob", Password: "b"},
-	}
-
-	if _, found, ambiguous := findSSHSetupForTerminalOSC7(cfg, terminalOSC7Location{Host: "srv.test", Dir: "/tmp"}); found || !ambiguous {
-		t.Fatalf("host-only lookup should be ambiguous, found=%v ambiguous=%v", found, ambiguous)
-	}
-	setup, found, ambiguous := findSSHSetupForTerminalOSC7(cfg, terminalOSC7Location{User: "bob", Host: "srv.test", Port: 2222, HasPort: true, Dir: "/tmp"})
-	if !found || ambiguous {
-		t.Fatalf("specific lookup found=%v ambiguous=%v", found, ambiguous)
-	}
-	if setup.User != "bob" || setup.Port != 2222 {
-		t.Fatalf("setup=%+v", setup)
-	}
-}
-
-func TestParseTerminalSSHCommand(t *testing.T) {
-	tests := []struct {
-		name string
-		cmd  string
-		want terminalSSHTarget
-	}{
-		{
-			name: "user host",
-			cmd:  "/usr/bin/ssh root@157.180.68.247",
-			want: terminalSSHTarget{User: "root", Host: "157.180.68.247", Port: 22},
-		},
-		{
-			name: "port and login",
-			cmd:  "ssh -p 2200 -l deploy srv.test",
-			want: terminalSSHTarget{User: "deploy", Host: "srv.test", Port: 2200, HasPort: true},
-		},
-		{
-			name: "uri",
-			cmd:  "ssh ssh://alice@example.test:2022",
-			want: terminalSSHTarget{User: "alice", Host: "example.test", Port: 2022, HasPort: true},
-		},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			got, ok := parseTerminalSSHCommand(tc.cmd)
-			if !ok {
-				t.Fatalf("parseTerminalSSHCommand(%q) failed", tc.cmd)
-			}
-			if got != tc.want {
-				t.Fatalf("target=%+v want %+v", got, tc.want)
-			}
-		})
-	}
-}
-
-func TestParseTerminalSSHCommandPreservesConnectionOptions(t *testing.T) {
-	target, ok := parseTerminalSSHCommand("ssh -F \"C:/ssh configs/custom.conf\" -i C:/keys/prod -J bastion -o StrictHostKeyChecking=yes deploy@production")
-	if !ok {
-		t.Fatal("parseTerminalSSHCommand failed")
-	}
-	wantOptions := []string{"-F", "C:/ssh configs/custom.conf", "-i", "C:/keys/prod", "-J", "bastion", "-o", "StrictHostKeyChecking=yes"}
-	if got, want := strings.Join(decodeTerminalOpenSSHArgs(target.OpenSSHArgs), "\n"), strings.Join(wantOptions, "\n"); got != want {
-		t.Fatalf("OpenSSH options=%q want %q", got, want)
-	}
-	wantCommandArgs := append([]string{"-G"}, wantOptions...)
-	wantCommandArgs = append(wantCommandArgs, "-l", "deploy", "--", "production")
-	if got, want := strings.Join(openSSHConfigCommandArgs(target), "\n"), strings.Join(wantCommandArgs, "\n"); got != want {
-		t.Fatalf("ssh -G args=%q want %q", got, want)
-	}
-}
-
-func TestTerminalSSHTargetFromPSFindsDescendantSSH(t *testing.T) {
-	ps := `
-100 1 /bin/zsh -l
-101 100 fish
-202 101 ssh root@157.180.68.247
-`
-	got, ok := terminalSSHTargetFromPS(100, ps)
-	if !ok {
-		t.Fatal("expected ssh target from process tree")
-	}
-	want := terminalSSHTarget{User: "root", Host: "157.180.68.247", Port: 22}
-	if got != want {
-		t.Fatalf("target=%+v want %+v", got, want)
-	}
-}
-
 func TestSetPaneDirToTerminalOSC7RemoteDir(t *testing.T) {
 	oldReadDir := readDirSFTPFunc
 	oldOpen := openSSHClientsFunc
@@ -1570,11 +1210,11 @@ func TestSetPaneDirToTerminalOSC7RemoteDirUsesActiveSSHCommandTarget(t *testing.
 
 	closeSFTPClientFunc = func(*sftp.Client) {}
 	closeSSHClientFunc = func(*ssh.Client) {}
-	terminalProcessSSHTarget = func(pid int) (terminalSSHTarget, bool) {
+	terminalProcessSSHTarget = func(pid int) (shells.SSHTarget, bool) {
 		if pid != 1 {
 			t.Fatalf("unexpected terminal pid %d", pid)
 		}
-		return terminalSSHTarget{User: "root", Host: "157.180.68.247", Port: 22}, true
+		return shells.SSHTarget{User: "root", Host: "157.180.68.247", Port: 22}, true
 	}
 
 	cfg := fm.DefaultConfig()
@@ -1629,7 +1269,7 @@ func TestSetPaneDirToTerminalOSC7RemoteDirReportsOpenSSHConfigFailure(t *testing
 	t.Cleanup(func() {
 		resolveOpenSSHConnectionSpecFunc = oldResolve
 	})
-	resolveOpenSSHConnectionSpecFunc = func(terminalSSHTarget) (sshConnectionSpec, error) {
+	resolveOpenSSHConnectionSpecFunc = func(shells.SSHTarget) (sshConnectionSpec, error) {
 		return sshConnectionSpec{}, errors.New("ssh executable unavailable")
 	}
 
@@ -1678,7 +1318,7 @@ func TestSetPaneDirToTerminalOSC7RemoteDirUsesTrackedSSHWithoutSetup(t *testing.
 		terminal: st,
 	}
 	remoteClient := new(sftp.Client)
-	resolveOpenSSHConnectionSpecFunc = func(target terminalSSHTarget) (sshConnectionSpec, error) {
+	resolveOpenSSHConnectionSpecFunc = func(target shells.SSHTarget) (sshConnectionSpec, error) {
 		if target.Host != "production" {
 			t.Fatalf("tracked target=%+v want production alias", target)
 		}
@@ -1717,7 +1357,7 @@ func TestTerminalRemoteSyncActivatesExistingServerTab(t *testing.T) {
 		readDirSFTPFunc = oldReadDir
 		resolveOpenSSHConnectionSpecFunc = oldResolve
 	})
-	resolveOpenSSHConnectionSpecFunc = func(terminalSSHTarget) (sshConnectionSpec, error) {
+	resolveOpenSSHConnectionSpecFunc = func(shells.SSHTarget) (sshConnectionSpec, error) {
 		t.Fatal("existing matching tab should not resolve or open another SSH connection")
 		return sshConnectionSpec{}, nil
 	}
@@ -1743,8 +1383,8 @@ func TestTerminalRemoteSyncActivatesExistingServerTab(t *testing.T) {
 		return filesys.Listing{Dir: dir}, nil
 	}
 
-	loc := terminalOSC7Location{Host: "srv.test", User: "root", Port: 22, HasPort: true, Dir: "/var/log"}
-	target := terminalSSHTarget{Host: "srv.test", User: "root", Port: 22}
+	loc := shells.Location{Host: "srv.test", User: "root", Port: 22, HasPort: true, Dir: "/var/log"}
+	target := shells.SSHTarget{Host: "srv.test", User: "root", Port: 22}
 	if !ui.setPaneDirToTerminalRemoteDirForTarget(0, loc, target, time.Now()) {
 		t.Fatal("remote sync failed")
 	}
@@ -1818,8 +1458,8 @@ func TestTerminalRemoteSyncCreatesTabWithoutReplacingDifferentServer(t *testing.
 		return filesys.Listing{Dir: dir}, nil
 	}
 
-	loc := terminalOSC7Location{Host: targetSetup.Host, User: targetSetup.User, Port: 22, HasPort: true, Dir: "/opt/app"}
-	target := terminalSSHTarget{Host: targetSetup.Host, User: targetSetup.User, Port: 22}
+	loc := shells.Location{Host: targetSetup.Host, User: targetSetup.User, Port: 22, HasPort: true, Dir: "/opt/app"}
+	target := shells.SSHTarget{Host: targetSetup.Host, User: targetSetup.User, Port: 22}
 	if !ui.setPaneDirToTerminalRemoteDirForTarget(0, loc, target, time.Now()) {
 		t.Fatal("remote sync failed")
 	}
@@ -1858,8 +1498,8 @@ func TestTerminalRemoteSyncRemovesNewTabWhenConnectionFails(t *testing.T) {
 		filePanes:    []*filePaneState{localTab},
 		filePaneTabs: []filePaneTabSet{{tabs: []*filePaneState{localTab}, active: 0}},
 	}
-	loc := terminalOSC7Location{Host: setup.Host, User: setup.User, Port: 22, HasPort: true, Dir: "/opt/app"}
-	target := terminalSSHTarget{Host: setup.Host, User: setup.User, Port: 22}
+	loc := shells.Location{Host: setup.Host, User: setup.User, Port: 22, HasPort: true, Dir: "/opt/app"}
+	target := shells.SSHTarget{Host: setup.Host, User: setup.User, Port: 22}
 	if ui.setPaneDirToTerminalRemoteDirForTarget(0, loc, target, time.Now()) {
 		t.Fatal("failed remote sync should return false")
 	}
@@ -1876,8 +1516,8 @@ func TestSetPaneDirToTerminalSSHWithoutRemoteOSC7InjectsProbe(t *testing.T) {
 	t.Cleanup(func() {
 		terminalProcessSSHTarget = oldSSHTarget
 	})
-	terminalProcessSSHTarget = func(pid int) (terminalSSHTarget, bool) {
-		return terminalSSHTarget{User: "root", Host: "157.180.68.247", Port: 22}, true
+	terminalProcessSSHTarget = func(pid int) (shells.SSHTarget, bool) {
+		return shells.SSHTarget{User: "root", Host: "157.180.68.247", Port: 22}, true
 	}
 
 	localDir := t.TempDir()
@@ -1907,7 +1547,7 @@ func TestSetPaneDirToTerminalSSHWithoutRemoteOSC7InjectsProbe(t *testing.T) {
 	if ui.terminalDirProbe == nil {
 		t.Fatal("terminal dir probe was not recorded")
 	}
-	want := terminalDirProbeCommand(ui.terminalDirProbe.host)
+	want := shells.ProbeCommand(ui.terminalDirProbe.host)
 	if got := proc.String(); got != want {
 		t.Fatalf("probe command=%q want %q", got, want)
 	}
@@ -1922,8 +1562,8 @@ func TestTerminalDirProbeResultConnectsPane(t *testing.T) {
 		readDirSFTPFunc = oldReadDir
 		openSSHClientsFunc = oldOpen
 	})
-	target := terminalSSHTarget{User: "root", Host: "157.180.68.247", Port: 22}
-	terminalProcessSSHTarget = func(int) (terminalSSHTarget, bool) { return target, true }
+	target := shells.SSHTarget{User: "root", Host: "157.180.68.247", Port: 22}
+	terminalProcessSSHTarget = func(int) (shells.SSHTarget, bool) { return target, true }
 
 	cfg := fm.DefaultConfig()
 	cfg.SSH.Setups = []fm.SSHSetup{{Host: target.Host, Port: target.Port, User: target.User, Password: "secret"}}
@@ -1986,7 +1626,7 @@ func TestTerminalDirProbeDoesNotOverwriteDraft(t *testing.T) {
 	pane := newFilePaneState(t.TempDir(), cfg)
 	ui := &UI{fmCfg: cfg, filePanes: []*filePaneState{pane}, terminal: st}
 
-	if ui.startTerminalDirProbe(0, terminalSSHTarget{Host: "srv.test", User: "root", Port: 22}, time.Now()) {
+	if ui.startTerminalDirProbe(0, shells.SSHTarget{Host: "srv.test", User: "root", Port: 22}, time.Now()) {
 		t.Fatal("probe should not overwrite a partially typed command")
 	}
 	if got := proc.String(); got != "" {
@@ -2190,14 +1830,14 @@ func TestTerminalVisualScrollAnimatesShortSteps(t *testing.T) {
 	if !st.scrollByDelta(-1) {
 		t.Fatal("negative wheel delta should move into scrollback history")
 	}
-	if !st.prepareVisualScroll(now.Add(terminalSmoothTick), true) {
+	if !st.prepareVisualScroll(now.Add(kit.GlideTick), true) {
 		t.Fatal("short terminal scroll should animate")
 	}
 	st.viewMu.Lock()
-	visual := st.visualTop
+	visual := st.glide.Pos
 	st.viewMu.Unlock()
 	st.State.Mu.RLock()
-	target := float32(st.State.ViewStart)
+	target := float64(st.State.ViewStart)
 	st.State.Mu.RUnlock()
 	if visual == target {
 		t.Fatal("visual top should ease toward target instead of snapping")
@@ -2226,14 +1866,14 @@ func TestTerminalVisualScrollSnapsDuringSelectionAutoScroll(t *testing.T) {
 	st.autoScrollStep = 1
 	st.viewMu.Unlock()
 
-	if animating := st.prepareVisualScroll(now.Add(terminalSmoothTick), true); animating {
+	if animating := st.prepareVisualScroll(now.Add(kit.GlideTick), true); animating {
 		t.Fatal("terminal selection autoscroll should bypass smooth scrolling")
 	}
 	st.State.Mu.RLock()
-	target := float32(st.State.ViewStart)
+	target := float64(st.State.ViewStart)
 	st.State.Mu.RUnlock()
 	st.viewMu.Lock()
-	visual := st.visualTop
+	visual := st.glide.Pos
 	st.selectionSelecting = false
 	st.autoScrollDir = 0
 	st.autoScrollStep = 0
@@ -2245,7 +1885,7 @@ func TestTerminalVisualScrollSnapsDuringSelectionAutoScroll(t *testing.T) {
 	if !st.scrollByDelta(-1) {
 		t.Fatal("second scroll should move farther into terminal history")
 	}
-	if animating := st.prepareVisualScroll(now.Add(2*terminalSmoothTick), true); !animating {
+	if animating := st.prepareVisualScroll(now.Add(2*kit.GlideTick), true); !animating {
 		t.Fatal("normal smooth scrolling should resume after selection autoscroll stops")
 	}
 }
@@ -2280,7 +1920,7 @@ func TestTerminalPointFromPositionOutsideGridUsesLogicalViewStart(t *testing.T) 
 	rows := st.State.Rows
 	st.State.Mu.RUnlock()
 	st.viewMu.Lock()
-	visualTop := st.visualTop
+	visualTop := st.glide.Pos
 	st.viewMu.Unlock()
 	if int(visualTop) == viewStart {
 		t.Fatalf("test setup expected lagging visual top, got visual=%v viewStart=%d", visualTop, viewStart)
@@ -2301,13 +1941,6 @@ func TestTerminalPointFromPositionOutsideGridUsesLogicalViewStart(t *testing.T) 
 	}
 	if want := viewStart + rows - 1; bottom.Row != want {
 		t.Fatalf("below-grid row=%d want logical bottom row %d", bottom.Row, want)
-	}
-}
-
-func TestTerminalChangeDirCommandQuotesPath(t *testing.T) {
-	got := terminalPosixQuotePath("/tmp/it's here")
-	if got != "'/tmp/it'\\''s here'" {
-		t.Fatalf("terminalPosixQuotePath=%q", got)
 	}
 }
 
@@ -2895,189 +2528,6 @@ func drainTerminalResizePointerEvents(gtx layout.Context, st *terminalSession) {
 			return
 		}
 	}
-}
-
-func TestTerminalEnvOverridesSizeAndTerm(t *testing.T) {
-	env := terminalEnv([]string{"TERM=dumb", "LINES=1", "COLUMNS=2", "KEEP=yes"}, 33, 101)
-	want := map[string]string{
-		"TERM":         "xterm-256color",
-		"COLORTERM":    "truecolor",
-		"TERM_PROGRAM": "hexone",
-		"LINES":        "33",
-		"COLUMNS":      "101",
-		"KEEP":         "yes",
-		"LANG":         terminalUTF8Locale,
-		"LC_CTYPE":     terminalUTF8Locale,
-	}
-	for key, value := range want {
-		if got := lookupEnvValue(env, key); got != value {
-			t.Fatalf("%s=%q want %q in %v", key, got, value, env)
-		}
-	}
-}
-
-func TestTerminalEnvPreservesUTF8Locale(t *testing.T) {
-	env := terminalEnv([]string{"LANG=lt_LT.UTF-8", "LC_CTYPE=lt_LT.UTF-8"}, 24, 80)
-	if got := lookupEnvValue(env, "LANG"); got != "lt_LT.UTF-8" {
-		t.Fatalf("LANG=%q want preserved UTF-8 locale in %v", got, env)
-	}
-	if got := lookupEnvValue(env, "LC_CTYPE"); got != "lt_LT.UTF-8" {
-		t.Fatalf("LC_CTYPE=%q want preserved UTF-8 locale in %v", got, env)
-	}
-}
-
-func TestTerminalEnvOverridesNonUTF8Locale(t *testing.T) {
-	env := terminalEnv([]string{"LANG=C", "LC_CTYPE=C", "LC_ALL=C"}, 24, 80)
-	for _, key := range []string{"LANG", "LC_CTYPE", "LC_ALL"} {
-		if got := lookupEnvValue(env, key); got != terminalUTF8Locale {
-			t.Fatalf("%s=%q want %q in %v", key, got, terminalUTF8Locale, env)
-		}
-	}
-}
-
-func TestTerminalEnvFixesLCTypeOverridingUTF8Lang(t *testing.T) {
-	env := terminalEnv([]string{"LANG=en_US.UTF-8", "LC_CTYPE=C"}, 24, 80)
-	if got := lookupEnvValue(env, "LANG"); got != "en_US.UTF-8" {
-		t.Fatalf("LANG=%q want preserved UTF-8 locale in %v", got, env)
-	}
-	if got := lookupEnvValue(env, "LC_CTYPE"); got != terminalUTF8Locale {
-		t.Fatalf("LC_CTYPE=%q want %q in %v", got, terminalUTF8Locale, env)
-	}
-}
-
-func TestTerminalCommandForWindowsShellSelection(t *testing.T) {
-	oldLookPath := terminalLookPath
-	oldGetenv := terminalGetenv
-	terminalLookPath = func(name string) (string, error) {
-		switch name {
-		case "pwsh.exe", "powershell.exe", "wsl.exe":
-			return name, nil
-		default:
-			return "", errors.New("not found")
-		}
-	}
-	terminalGetenv = func(string) string { return "" }
-	defer func() {
-		terminalLookPath = oldLookPath
-		terminalGetenv = oldGetenv
-	}()
-
-	name, args := terminalCommandForShellOnGOOS("windows", "auto", `C:\Users\me`)
-	if name != "pwsh.exe" || len(args) != 4 || args[0] != "-NoLogo" || args[1] != "-NoExit" || args[2] != "-Command" || args[3] != terminalPowerShellPromptHook {
-		t.Fatalf("auto command=%q %v, want interactive pwsh with prompt hook", name, args)
-	}
-
-	name, args = terminalCommandForShellOnGOOS("windows", "powershell", `C:\Users\me`)
-	if name != "powershell.exe" || len(args) != 4 || args[3] != terminalPowerShellPromptHook {
-		t.Fatalf("powershell command=%q %v, want interactive powershell with prompt hook", name, args)
-	}
-
-	name, args = terminalCommandForShellOnGOOS("windows", "cmd", `C:\Users\me`)
-	if name != "cmd.exe" || strings.Join(args, "\x00") != strings.Join(terminalCmdPromptArgs(), "\x00") {
-		t.Fatalf("cmd command=%q %v, want cwd-reporting prompt", name, args)
-	}
-
-	name, args = terminalCommandForShellOnGOOS("windows", "wsl:Ubuntu-24.04", `C:\Users\me`)
-	wantArgs := []string{"--distribution", "Ubuntu-24.04", "--cd", `C:\Users\me`}
-	if name != "wsl.exe" || strings.Join(args, "\x00") != strings.Join(wantArgs, "\x00") {
-		t.Fatalf("wsl command=%q %v, want wsl.exe %v", name, args, wantArgs)
-	}
-}
-
-func TestParseTerminalOSC7LocationAcceptsWindowsPromptPath(t *testing.T) {
-	loc, ok := parseTerminalOSC7Location(`file://localhost/C:\Users\me\Downloads`)
-	if !ok {
-		t.Fatal("Windows OSC 7 path should parse")
-	}
-	want := `C:/Users/me/Downloads`
-	if runtime.GOOS != "windows" {
-		want = `/C:/Users/me/Downloads`
-	}
-	if loc.Dir != want {
-		t.Fatalf("OSC 7 dir=%q want %q", loc.Dir, want)
-	}
-}
-
-func TestTerminalShellOptionsIncludeDetectedWindowsShells(t *testing.T) {
-	oldGetenv := terminalGetenv
-	terminalGetenv = func(string) string { return "" }
-	defer func() { terminalGetenv = oldGetenv }()
-
-	lookPath := func(name string) (string, error) {
-		switch name {
-		case "pwsh.exe", "powershell.exe", "wsl.exe":
-			return name, nil
-		default:
-			return "", errors.New("not found")
-		}
-	}
-	options := terminalShellOptionsFor("windows", lookPath, []string{"Ubuntu", "Debian"})
-	got := make([]string, 0, len(options))
-	for _, opt := range options {
-		got = append(got, opt.Key)
-	}
-	want := []string{"auto", "pwsh", "powershell", "wsl:Ubuntu", "wsl:Debian"}
-	if strings.Join(got, "\x00") != strings.Join(want, "\x00") {
-		t.Fatalf("shell options=%v want %v", got, want)
-	}
-
-	options = terminalShellOptionsFor("windows", lookPath, nil)
-	got = got[:0]
-	for _, opt := range options {
-		got = append(got, opt.Key)
-	}
-	want = []string{"auto", "pwsh", "powershell"}
-	if strings.Join(got, "\x00") != strings.Join(want, "\x00") {
-		t.Fatalf("shell options without distros=%v want %v", got, want)
-	}
-}
-
-func TestParseTerminalWSLDistrosUTF16(t *testing.T) {
-	data := []byte{
-		0xff, 0xfe,
-		'U', 0, 'b', 0, 'u', 0, 'n', 0, 't', 0, 'u', 0, '\r', 0, '\n', 0,
-		'D', 0, 'e', 0, 'b', 0, 'i', 0, 'a', 0, 'n', 0, '\r', 0, '\n', 0,
-	}
-	got := parseTerminalWSLDistros(data)
-	want := []string{"Ubuntu", "Debian"}
-	if strings.Join(got, "\x00") != strings.Join(want, "\x00") {
-		t.Fatalf("distros=%v want %v", got, want)
-	}
-}
-
-func TestWindowsPathToWSLPath(t *testing.T) {
-	got := windowsPathToWSLPath(`C:\Users\me\My File.txt`)
-	want := "/mnt/c/Users/me/My File.txt"
-	if got != want {
-		t.Fatalf("windowsPathToWSLPath=%q want %q", got, want)
-	}
-}
-
-func TestTerminalChangeDirCommandConvertsWindowsPathOnlyForWSL(t *testing.T) {
-	dir := `C:\Users\ramuc\go\src\hexone\My Assets`
-
-	if got, want := terminalChangeDirCommandForShell(dir, "wsl", "windows"), "cd '/mnt/c/Users/ramuc/go/src/hexone/My Assets'\r"; got != want {
-		t.Fatalf("WSL cd command=%q want %q", got, want)
-	}
-	if got, want := terminalChangeDirCommandForShell(dir, "wsl:Ubuntu-24.04", "windows"), "cd '/mnt/c/Users/ramuc/go/src/hexone/My Assets'\r"; got != want {
-		t.Fatalf("distro WSL cd command=%q want %q", got, want)
-	}
-	if got, want := terminalChangeDirCommandForShell(dir, "powershell", "windows"), `cd "C:\Users\ramuc\go\src\hexone\My Assets"`+"\r"; got != want {
-		t.Fatalf("PowerShell cd command=%q want %q", got, want)
-	}
-	if got, want := terminalChangeDirCommandForShell(dir, "wsl", "linux"), `cd 'C:\Users\ramuc\go\src\hexone\My Assets'`+"\r"; got != want {
-		t.Fatalf("non-Windows cd command=%q want %q", got, want)
-	}
-}
-
-func lookupEnvValue(env []string, key string) string {
-	prefix := key + "="
-	for _, entry := range env {
-		if len(entry) >= len(prefix) && entry[:len(prefix)] == prefix {
-			return entry[len(prefix):]
-		}
-	}
-	return ""
 }
 
 type terminalWriteProcess struct {

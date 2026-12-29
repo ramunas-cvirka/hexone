@@ -4,6 +4,7 @@
 package ui
 
 import (
+	"hexone/ui/kit"
 	"image"
 	"image/color"
 
@@ -35,7 +36,7 @@ func (ui *UI) layoutTab0(th *material.Theme, gtx layout.Context) layout.Dimensio
 								ed.HintColor = theme.Hint
 								ed.TextSize = theme.TextSize
 								gtx.Constraints.Min.Y = gtx.Constraints.Max.Y
-								return ui.layoutEditorWithContextMenu(th, gtx, "tab0-left", &ui.LeftEd, true, func(gtx layout.Context) layout.Dimensions {
+								return ui.layoutEditorWithContextMenu(gtx, "tab0-left", &ui.LeftEd, true, func(gtx layout.Context) layout.Dimensions {
 									return layoutHexASCIIEditorBox(gtx, theme, gtx.Focused(&ui.LeftEd), ed.Layout)
 								})
 							})
@@ -66,7 +67,7 @@ func (ui *UI) layoutTab0(th *material.Theme, gtx layout.Context) layout.Dimensio
 								ed.HintColor = theme.Hint
 								ed.TextSize = theme.TextSize
 								gtx.Constraints.Min.Y = gtx.Constraints.Max.Y
-								return ui.layoutEditorWithContextMenu(th, gtx, "tab0-right", &ui.RightEd, true, func(gtx layout.Context) layout.Dimensions {
+								return ui.layoutEditorWithContextMenu(gtx, "tab0-right", &ui.RightEd, true, func(gtx layout.Context) layout.Dimensions {
 									return layoutHexASCIIEditorBox(gtx, theme, gtx.Focused(&ui.RightEd), ed.Layout)
 								})
 							})
@@ -112,11 +113,11 @@ func (ui *UI) hexASCIITabTheme() hexASCIITabTheme {
 	palette := filePanePaletteFromConfig(ui.fmCfg)
 	divider := filePaneActiveBorderColor(palette.PaneBg)
 	divider.A = 52
-	border := mixNRGBA(palette.PaneBg, palette.CurrentDirFg, 0.22)
+	border := kit.Mix(palette.PaneBg, palette.CurrentDirFg, 0.22)
 	border.A = 38
-	accent := mixNRGBA(palette.CurrentDirFg, palette.PaneFg, 0.26)
+	accent := kit.Mix(palette.CurrentDirFg, palette.PaneFg, 0.26)
 	accent.A = 214
-	editorBg := mixNRGBA(palette.PaneBg, palette.CurrentDirBg, 0.14)
+	editorBg := kit.Mix(palette.PaneBg, palette.CurrentDirBg, 0.14)
 	editorBg.A = 255
 	return hexASCIITabTheme{
 		Typeface: ui.mainTypeface(),

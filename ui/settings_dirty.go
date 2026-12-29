@@ -19,7 +19,7 @@ func (st *settingsModalState) draftSignature() string {
 		ConfigYAML                                 string
 	}{
 		PaneColors: fmt.Sprintf("%q", []string{
-			st.colorPaneBackground, st.colorPaneText, st.colorHover, st.colorHoverText,
+			st.colorTheme, st.colorPaneBackground, st.colorPaneText, st.colorHover, st.colorHoverText,
 			st.colorPopupHover, st.colorPopupHoverText, st.colorSelection, st.colorSelectionText,
 			st.colorSelectedFiles, st.colorSelectedFilesText, st.colorFocusedSelected,
 			st.colorFocusedSelectedText, st.colorCurrentDir, st.colorCurrentDirText,

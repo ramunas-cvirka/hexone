@@ -5,6 +5,7 @@ package ui
 
 import (
 	resources "hexone"
+	"hexone/ui/kit"
 	"image"
 	"image/color"
 	"slices"
@@ -609,7 +610,7 @@ func fitFilePaneStatusName(pane *filePaneState, name string, widthPx int, measur
 //
 //	[name col][ • ][field col]…[flexed spacer][ │ ][free label]
 //
-// The left cluster's columns are fixed-width (fixedWidth) so the cursor cannot
+// The left cluster's columns are fixed-width (kit.FixedWidth) so the cursor cannot
 // shift them; the flexed spacer absorbs the slack, anchoring the free region
 // to the right inset. When the pane has marked rows the left cluster is
 // replaced wholesale by the marked-mode summary; the free region — decided by
@@ -647,7 +648,7 @@ func (ui *UI) layoutFilePaneStatusBarInfoRow(
 	}
 	columnLabel := func(px int, text string) layout.FlexChild {
 		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return fixedWidth(gtx, px, func(gtx layout.Context) layout.Dimensions {
+			return kit.FixedWidth(gtx, px, func(gtx layout.Context) layout.Dimensions {
 				return ui.filePaneStatusBarLabel(th, text, textColor).Layout(gtx)
 			})
 		})
@@ -753,7 +754,7 @@ func (ui *UI) measureFilePaneStatusBarTextWidth(th *material.Theme, gtx layout.C
 	lbl.TextSize = scaleThemeFontSize(th, 11)
 	lbl.MaxLines = 1
 	lbl.Truncator = ""
-	return measureLabelUnconstrained(gtx, lbl).Size.X
+	return kit.MeasureLabel(gtx, lbl).Size.X
 }
 
 func (ui *UI) filePaneStatusBarNameMeasure(th *material.Theme, gtx layout.Context) func(string) int {

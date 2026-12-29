@@ -41,7 +41,6 @@ func TestFileCreateDialogKeyboardFocusActivatesKindTabsWithArrows(t *testing.T) 
 
 	st := &fileCreateState{
 		kind:      fileCreateKindFolder,
-		kindPrev:  fileCreateKindFolder,
 		kindFocus: fileCreateKindFolder,
 		focus:     fileCreateDialogFocusName,
 	}
@@ -83,7 +82,6 @@ func TestFileCreateDialogKeyboardFocusIgnoresUpDownForHorizontalGroups(t *testin
 
 	st := &fileCreateState{
 		kind:      fileCreateKindFolder,
-		kindPrev:  fileCreateKindFolder,
 		kindFocus: fileCreateKindFolder,
 		focus:     fileCreateDialogFocusKindTabs,
 		keyFocus:  dialogKeyboardFocusState{wantFocus: true},
@@ -122,7 +120,6 @@ func TestFileCreateDialogFocusedNameEnterSubmits(t *testing.T) {
 	st := &fileCreateState{
 		baseDir:     baseDir,
 		kind:        fileCreateKindFolder,
-		kindPrev:    fileCreateKindFolder,
 		kindFocus:   fileCreateKindFolder,
 		focus:       fileCreateDialogFocusName,
 		actionFocus: fileCreateDialogActionConfirm,
@@ -329,7 +326,6 @@ func TestFileCreateDialogFocusedNameArrowKeysMoveCaret(t *testing.T) {
 
 	st := &fileCreateState{
 		kind:        fileCreateKindFolder,
-		kindPrev:    fileCreateKindFolder,
 		kindFocus:   fileCreateKindFolder,
 		focus:       fileCreateDialogFocusName,
 		actionFocus: fileCreateDialogActionConfirm,

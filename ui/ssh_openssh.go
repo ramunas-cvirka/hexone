@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"hexone/fm"
+	"hexone/shells"
 	"io"
 	"net"
 	"os"
@@ -130,7 +131,7 @@ var resolveOpenSSHConnectionSpecFunc = resolveOpenSSHConnectionSpec
 
 var dialSSHAgentFunc = dialSSHAgent
 
-func resolveOpenSSHConnectionSpec(target terminalSSHTarget) (sshConnectionSpec, error) {
+func resolveOpenSSHConnectionSpec(target shells.SSHTarget) (sshConnectionSpec, error) {
 	host := strings.TrimSpace(target.Host)
 	if host == "" {
 		return sshConnectionSpec{}, errors.New("terminal SSH host is unavailable")
@@ -193,7 +194,7 @@ func resolveOpenSSHConnectionSpec(target terminalSSHTarget) (sshConnectionSpec, 
 	}, nil
 }
 
-func fallbackOpenSSHConnectionSpec(target terminalSSHTarget) sshConnectionSpec {
+func fallbackOpenSSHConnectionSpec(target shells.SSHTarget) sshConnectionSpec {
 	port := target.Port
 	if port <= 0 {
 		port = 22
@@ -220,7 +221,7 @@ func fallbackOpenSSHConnectionSpec(target terminalSSHTarget) sshConnectionSpec {
 	}
 }
 
-func runOpenSSHConfigCommand(target terminalSSHTarget) (string, error) {
+func runOpenSSHConfigCommand(target shells.SSHTarget) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), openSSHConfigResolveTimeout)
 	defer cancel()
 	args := openSSHConfigCommandArgs(target)
@@ -234,9 +235,9 @@ func runOpenSSHConfigCommand(target terminalSSHTarget) (string, error) {
 	return string(out), nil
 }
 
-func openSSHConfigCommandArgs(target terminalSSHTarget) []string {
+func openSSHConfigCommandArgs(target shells.SSHTarget) []string {
 	args := []string{"-G"}
-	args = append(args, decodeTerminalOpenSSHArgs(target.OpenSSHArgs)...)
+	args = append(args, shells.DecodeSSHArgs(target.OpenSSHArgs)...)
 	if user := strings.TrimSpace(target.User); user != "" {
 		args = append(args, "-l", user)
 	}
@@ -323,7 +324,7 @@ func expandOpenSSHPaths(paths []string, tokens openSSHPathTokens) []string {
 func expandOpenSSHPathList(lines []string, tokens openSSHPathTokens) []string {
 	var paths []string
 	for _, line := range lines {
-		for _, raw := range splitOpenSSHConfigWords(line) {
+		for _, raw := range shells.SplitWords(line) {
 			path := expandOpenSSHPath(raw, tokens)
 			if path == "" || strings.EqualFold(path, "none") {
 				continue
@@ -383,39 +384,6 @@ func expandOpenSSHPathTokens(raw string, tokens openSSHPathTokens) string {
 		i++
 	}
 	return out.String()
-}
-
-func splitOpenSSHConfigWords(line string) []string {
-	var words []string
-	var word strings.Builder
-	quote := rune(0)
-	flush := func() {
-		if word.Len() > 0 {
-			words = append(words, word.String())
-			word.Reset()
-		}
-	}
-	for _, r := range line {
-		if quote != 0 {
-			if r == quote {
-				quote = 0
-			} else {
-				word.WriteRune(r)
-			}
-			continue
-		}
-		if r == '\'' || r == '"' {
-			quote = r
-			continue
-		}
-		if r == ' ' || r == '\t' {
-			flush()
-			continue
-		}
-		word.WriteRune(r)
-	}
-	flush()
-	return words
 }
 
 func appendUniqueStringFold(values []string, value string) []string {

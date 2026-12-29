@@ -986,11 +986,7 @@ func DefaultConfig() *Config {
 			FocusedSelectedText: DefaultFilePaneFocusedSelectedTextHex,
 			CurrentDirBg:        DefaultCurrentDirBackgroundHex,
 			CurrentDirText:      DefaultCurrentDirTextHex,
-			Filenames: FilenameColorsConfig{
-				AgeRules: []FilenameAgeRule{
-					{MaxAge: "1d", Text: "#FFFFFF"},
-				},
-			},
+			Filenames:           themeDefaults(ThemeDark).Colors.Filenames,
 		},
 		Associations:     nil,
 		CustomCommands:   nil,
@@ -1110,7 +1106,7 @@ func loadConfigFile(path string) (*Config, error) {
 		cfg.setLoadIssue(loadErr)
 		return cfg, loadErr
 	}
-	loaded, err := decodeConfigData(data)
+	loaded, err := DecodeConfig(data)
 	if err == nil {
 		return loaded, nil
 	}
@@ -1123,7 +1119,9 @@ func loadConfigFile(path string) (*Config, error) {
 	return cfg, loadErr
 }
 
-func decodeConfigData(data []byte) (*Config, error) {
+// DecodeConfig reads a config. What it does not mention has its default, and a
+// colour has the one of the chosen theme.
+func DecodeConfig(data []byte) (*Config, error) {
 	cfg := DefaultConfig()
 	if err := yaml.Unmarshal(data, cfg); err != nil {
 		return nil, err
@@ -1138,7 +1136,7 @@ func loadConfigBackup(path string, primaryErr error) (*Config, bool) {
 	if err != nil {
 		return nil, false
 	}
-	cfg, err := decodeConfigData(data)
+	cfg, err := DecodeConfig(data)
 	if err != nil {
 		return nil, false
 	}
@@ -1366,33 +1364,36 @@ func (c *Config) normalize() {
 	if c.Viewer.Typeface != c.General.Typeface && !resources.IsBundledFontFamily(c.Viewer.Typeface) {
 		c.Viewer.Typeface = c.General.Typeface
 	}
-	c.Viewer.Background = NormalizeHexColor(c.Viewer.Background, DefaultViewerBackgroundHex)
-	c.Viewer.Text = NormalizeHexColor(c.Viewer.Text, DefaultViewerTextHex)
-	c.Viewer.Selection = NormalizeHexColor(c.Viewer.Selection, DefaultViewerSelectionHex)
+	c.Colors.Theme = NormalizeTheme(c.Colors.Theme)
+	theme := themeDefaults(c.Colors.Theme)
+	c.Viewer.Background = NormalizeHexColor(c.Viewer.Background, theme.Viewer.Background)
+	c.Viewer.Text = NormalizeHexColor(c.Viewer.Text, theme.Viewer.Text)
+	c.Viewer.Selection = NormalizeHexColor(c.Viewer.Selection, theme.Viewer.Selection)
 	c.Viewer.HexSelection = NormalizeOptionalHexColor(c.Viewer.HexSelection)
 	c.Viewer.HexOffsetText = NormalizeOptionalHexColor(c.Viewer.HexOffsetText)
 	c.Viewer.HexBytesText = NormalizeOptionalHexColor(c.Viewer.HexBytesText)
 	c.Viewer.HexASCIIText = NormalizeOptionalHexColor(c.Viewer.HexASCIIText)
-	c.Colors.FilePaneBackground = NormalizeHexColor(c.Colors.FilePaneBackground, DefaultFilePaneBackgroundHex)
-	c.Colors.FilePaneText = NormalizeHexColor(c.Colors.FilePaneText, DefaultFilePaneTextHex)
-	c.Colors.Hover = NormalizeHexColor(c.Colors.Hover, DefaultFilePaneHoverHex)
+	c.Colors.FilePaneBackground = NormalizeHexColor(c.Colors.FilePaneBackground, theme.Colors.FilePaneBackground)
+	c.Colors.FilePaneText = NormalizeHexColor(c.Colors.FilePaneText, theme.Colors.FilePaneText)
+	c.Colors.Hover = NormalizeHexColor(c.Colors.Hover, theme.Colors.Hover)
 	c.Colors.HoverText = NormalizeHexOrTransparentColor(c.Colors.HoverText, TransparentColor)
-	c.Colors.PopupHover = NormalizeHexColor(c.Colors.PopupHover, DefaultPopupHoverHex)
-	c.Colors.PopupHoverText = NormalizeHexColor(c.Colors.PopupHoverText, DefaultPopupHoverTextHex)
-	c.Colors.Selection = NormalizeHexColor(c.Colors.Selection, DefaultFilePaneSelectionHex)
+	c.Colors.PopupHover = NormalizeHexColor(c.Colors.PopupHover, theme.Colors.PopupHover)
+	c.Colors.PopupHoverText = NormalizeHexColor(c.Colors.PopupHoverText, theme.Colors.PopupHoverText)
+	c.Colors.Selection = NormalizeHexColor(c.Colors.Selection, theme.Colors.Selection)
 	c.Colors.SelectionText = NormalizeHexOrTransparentColor(c.Colors.SelectionText, TransparentColor)
-	c.Colors.SelectedFiles = NormalizeHexColor(c.Colors.SelectedFiles, DefaultFilePaneSelectedFilesHex)
+	c.Colors.SelectedFiles = NormalizeHexColor(c.Colors.SelectedFiles, theme.Colors.SelectedFiles)
 	c.Colors.SelectedFilesText = NormalizeHexOrTransparentColor(c.Colors.SelectedFilesText, TransparentColor)
-	c.Colors.FocusedSelected = NormalizeHexColor(c.Colors.FocusedSelected, DefaultFilePaneFocusedSelectedHex)
+	c.Colors.FocusedSelected = NormalizeHexColor(c.Colors.FocusedSelected, theme.Colors.FocusedSelected)
 	c.Colors.FocusedSelectedText = NormalizeHexOrTransparentColor(c.Colors.FocusedSelectedText, TransparentColor)
-	c.Colors.CurrentDirBg = NormalizeHexColor(c.Colors.CurrentDirBg, DefaultCurrentDirBackgroundHex)
-	c.Colors.CurrentDirText = NormalizeHexColor(c.Colors.CurrentDirText, DefaultCurrentDirTextHex)
+	c.Colors.CurrentDirBg = NormalizeHexColor(c.Colors.CurrentDirBg, theme.Colors.CurrentDirBg)
+	c.Colors.CurrentDirText = NormalizeHexColor(c.Colors.CurrentDirText, theme.Colors.CurrentDirText)
 	c.Colors.ScrollbarThumb = NormalizeOptionalHexColor(c.Colors.ScrollbarThumb)
 	c.Colors.ScrollbarTrack = NormalizeOptionalHexColor(c.Colors.ScrollbarTrack)
 	c.Colors.Filenames.Target = NormalizeFilenameTarget(c.Colors.Filenames.Target)
 	c.Colors.Filenames.Text = NormalizeOptionalHexColor(c.Colors.Filenames.Text)
 	c.Colors.Filenames.Icon = NormalizeFilenameIcon(c.Colors.Filenames.Icon)
 	c.Colors.Filenames.AgeRules = NormalizeFilenameAgeRules(c.Colors.Filenames.AgeRules)
+	c.adoptTheme()
 	c.Colors.Filenames.PermissionRules = NormalizeFilenamePermissionRules(c.Colors.Filenames.PermissionRules)
 	c.Colors.Filenames.ExtensionRules = NormalizeFilenameExtensionRules(c.Colors.Filenames.ExtensionRules)
 	c.Colors.Filenames.SizeRules = NormalizeFilenameSizeRules(c.Colors.Filenames.SizeRules)

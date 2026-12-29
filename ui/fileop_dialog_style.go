@@ -5,12 +5,14 @@ package ui
 
 import (
 	"fmt"
+	"hexone/ui/kit"
 	"image/color"
 	"strings"
 	"time"
 
 	"gioui.org/layout"
 	"gioui.org/unit"
+	"gioui.org/widget"
 	"gioui.org/widget/material"
 )
 
@@ -21,33 +23,46 @@ func (ui *UI) fileOpDialogTextSize() unit.Sp {
 }
 
 func (ui *UI) layoutFileOpRow(th *material.Theme, gtx layout.Context, label string, content layout.Widget) layout.Dimensions {
+	style := ui.dialogStyle(th)
 	// "Discovered:" is the widest regular status label. Seventy-two dp keeps
 	// it readable at the dialog scale while leaving only a compact value gap.
-	labelWidth := gtx.Dp(ui.scaleInterfaceDp(unit.Dp(72)))
-	return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
+	labelWidth := gtx.Dp(style.Dp(72))
+	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return fixedWidth(gtx, labelWidth, func(gtx layout.Context) layout.Dimensions {
-				lbl := material.Body2(th, label+":")
-				lbl.Font.Typeface = ui.interfaceTypeface()
-				lbl.TextSize = ui.fileOpDialogTextSize()
-				lbl.Color = color.NRGBA{R: 198, G: 198, B: 198, A: 255}
-				lbl.MaxLines = 1
-				return lbl.Layout(gtx)
-			})
+			return kit.FixedWidth(gtx, labelWidth, style.OneLine(label+":", kit.BodySize, kit.Colors().TextMuted).Layout)
 		}),
 		layout.Flexed(1, content),
 	)
 }
 
-func (ui *UI) layoutFileOpTextRow(th *material.Theme, gtx layout.Context, label, value string, valueColor color.NRGBA) layout.Dimensions {
-	return ui.layoutFileOpRow(th, gtx, label, func(gtx layout.Context) layout.Dimensions {
-		lbl := material.Body2(th, value)
-		lbl.Font.Typeface = ui.interfaceTypeface()
-		lbl.TextSize = ui.fileOpDialogTextSize()
-		lbl.Color = valueColor
-		lbl.MaxLines = 1
-		lbl.Truncator = "…"
-		return lbl.Layout(gtx)
+func (ui *UI) layoutFileOpTextRow(th *material.Theme, gtx layout.Context, label, value string, ink color.NRGBA) layout.Dimensions {
+	return ui.layoutFileOpRow(th, gtx, label, ui.dialogStyle(th).OneLine(value, kit.BodySize, ink).Layout)
+}
+
+func (ui *UI) fileOpText(th *material.Theme, label, value string, ink color.NRGBA) layout.FlexChild {
+	return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		return ui.layoutFileOpTextRow(th, gtx, label, value, ink)
+	})
+}
+
+// fileOpPath is the field of a file dialog for a path or a name. While locked
+// it shows text instead of what is being typed.
+func (ui *UI) fileOpPath(th *material.Theme, label, menuID string, edit *widget.Editor, focused, locked bool, text string) layout.FlexChild {
+	return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		return ui.layoutFileOpRow(th, gtx, label, func(gtx layout.Context) layout.Dimensions {
+			colors := kit.Colors()
+			if locked {
+				return kit.Field(gtx, false, false, ui.dialogStyle(th).OneLine(text, kit.BodySize, colors.Text).Layout)
+			}
+			ed := material.Editor(th, edit, "")
+			ed.Font.Typeface = ui.interfaceTypeface()
+			ed.TextSize = ui.fileOpDialogTextSize()
+			ed.Color = colors.Text
+			ed.HintColor = colors.TextHint
+			return ui.layoutEditorWithContextMenu(gtx, menuID, edit, true, func(gtx layout.Context) layout.Dimensions {
+				return kit.Field(gtx, focused, true, ed.Layout)
+			})
+		})
 	})
 }
 

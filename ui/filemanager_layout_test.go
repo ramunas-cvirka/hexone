@@ -8,6 +8,7 @@ import (
 	resources "hexone"
 	"hexone/filesys"
 	"hexone/fm"
+	"hexone/ui/kit"
 	"hexone/ui/platform"
 	"hexone/ui/widget/table"
 	"image"
@@ -1255,7 +1256,7 @@ func TestFilePaneModelFilenameRulesApplyCachedColorAndIcon(t *testing.T) {
 	} else if !st.PreserveColor {
 		t.Fatal("directory permission override should preserve custom filename color on row states")
 	}
-	if icon, ok := model.LeadingIcon(6, 0); !ok || icon.Widget == nil || icon.Color != (color.NRGBA{R: 205, G: 176, B: 88, A: 255}) {
+	if icon, ok := model.LeadingIcon(6, 0); !ok || icon.Widget == nil || icon.Color != kit.Colors().Hue.Amber {
 		t.Fatalf("directory permission override icon=%#v want custom icon and folder color", icon)
 	}
 
@@ -1264,7 +1265,7 @@ func TestFilePaneModelFilenameRulesApplyCachedColorAndIcon(t *testing.T) {
 	} else if st.PreserveColor {
 		t.Fatal("normal directory color should remain row-state overridable")
 	}
-	if icon, ok := model.LeadingIcon(7, 0); !ok || icon.Widget != nil || icon.Color != (color.NRGBA{R: 205, G: 176, B: 88, A: 255}) {
+	if icon, ok := model.LeadingIcon(7, 0); !ok || icon.Widget != nil || icon.Color != kit.Colors().Hue.Amber {
 		t.Fatalf("normal directory icon=%#v want stock folder icon and folder color", icon)
 	}
 }

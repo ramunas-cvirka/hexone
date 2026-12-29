@@ -5,6 +5,7 @@ package ui
 
 import (
 	"context"
+	"hexone/ui/highlight"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,9 +24,9 @@ const tabbedJSONFixture = "{\n\t\"auths\": {},\n\t\"credsStore\": \"desktop\",\n
 // spans are drawn instead of the raw line, so they must reproduce the line they
 // belong to exactly. Spans that were built against a different representation of
 // the text paint the wrong slices and silently drop the tail of every line.
-func assertSyntaxSpansTileLines(t *testing.T, label string, doc viewerSyntaxDocument, lines []string) {
+func assertSyntaxSpansTileLines(t *testing.T, label string, doc highlight.Document, lines []string) {
 	t.Helper()
-	if !doc.ready() {
+	if !doc.Ready() {
 		return
 	}
 	for i, line := range lines {
@@ -36,12 +37,12 @@ func assertSyntaxSpansTileLines(t *testing.T, label string, doc viewerSyntaxDocu
 		var rebuilt strings.Builder
 		next := 0
 		for _, span := range spans {
-			if span.byteStart != next || span.byteEnd > len(line) || span.byteEnd <= span.byteStart {
+			if span.ByteStart != next || span.ByteEnd > len(line) || span.ByteEnd <= span.ByteStart {
 				t.Fatalf("%s: line %d span [%d:%d] does not tile %q (next=%d len=%d)",
-					label, i, span.byteStart, span.byteEnd, line, next, len(line))
+					label, i, span.ByteStart, span.ByteEnd, line, next, len(line))
 			}
-			rebuilt.WriteString(line[span.byteStart:span.byteEnd])
-			next = span.byteEnd
+			rebuilt.WriteString(line[span.ByteStart:span.ByteEnd])
+			next = span.ByteEnd
 		}
 		if rebuilt.String() != line {
 			t.Fatalf("%s: line %d spans paint %q but the line is %q", label, i, rebuilt.String(), line)
@@ -52,8 +53,8 @@ func assertSyntaxSpansTileLines(t *testing.T, label string, doc viewerSyntaxDocu
 func newTabbedJSONViewer(t *testing.T) (*UI, *fileViewerState) {
 	t.Helper()
 	display := sanitizeViewerContent(tabbedJSONFixture)
-	doc := viewerBuildSyntaxDocument(context.Background(), "config.json", display)
-	if !doc.ready() {
+	doc := highlight.Build(context.Background(), "config.json", display)
+	if !doc.Ready() {
 		t.Fatal("JSON fixture should produce syntax spans")
 	}
 	st := &fileViewerState{
@@ -64,7 +65,7 @@ func newTabbedJSONViewer(t *testing.T) (*UI, *fileViewerState) {
 		content:          display,
 	}
 	st.stream.SetContent(display)
-	st.stream.setSyntax(doc)
+	st.stream.syntax = doc
 	ui := NewUI(fm.DefaultConfig())
 	ui.fileViewer = st
 	return ui, st
@@ -82,8 +83,8 @@ func TestFileViewerLeavingEditKeepsViewSyntaxAligned(t *testing.T) {
 		t.Fatalf("startFileViewerEdit failed: %s", st.status)
 	}
 	// Edit mode holds the raw bytes, so its syntax must be built from them.
-	st.editSyntax = viewerBuildSyntaxDocument(context.Background(), st.path, st.virtualEditText())
-	st.stream.setSyntax(st.editSyntax)
+	st.editSyntax = highlight.Build(context.Background(), st.path, st.virtualEditText())
+	st.stream.syntax = st.editSyntax
 	assertSyntaxSpansTileLines(t, "edit", st.stream.syntax, st.stream.lines)
 
 	ui.discardFileViewerChanges(st)
@@ -121,11 +122,11 @@ func TestFileViewerEditorLaysTabsOnViewerColumns(t *testing.T) {
 	}
 }
 
-func spansForSyntaxLine(doc viewerSyntaxDocument, line int) ([]viewerSyntaxSpan, bool) {
-	if line < 0 || line >= len(doc.lines) {
+func spansForSyntaxLine(doc highlight.Document, line int) ([]highlight.Span, bool) {
+	if line < 0 || line >= len(doc.Lines) {
 		return nil, false
 	}
-	return doc.lines[line].spans, true
+	return doc.Lines[line].Spans, true
 }
 
 func TestViewerTabColumnConversionsRoundTrip(t *testing.T) {
@@ -354,8 +355,8 @@ func TestFileViewerLeavingEditAfterTypingRebuildsSyntax(t *testing.T) {
 	if !ui.startFileViewerEdit(now) {
 		t.Fatalf("startFileViewerEdit failed: %s", st.status)
 	}
-	st.editSyntax = viewerBuildSyntaxDocument(context.Background(), st.path, st.virtualEditText())
-	st.stream.setSyntax(st.editSyntax)
+	st.editSyntax = highlight.Build(context.Background(), st.path, st.virtualEditText())
+	st.stream.syntax = st.editSyntax
 	st.editSyntaxDue = time.Time{}
 
 	// Type a string value in; the pending rebuild has not run yet when F3 lands.
@@ -370,14 +371,14 @@ func TestFileViewerLeavingEditAfterTypingRebuildsSyntax(t *testing.T) {
 		t.Fatal("stopFileViewerEdit failed")
 	}
 	assertSyntaxSpansTileLines(t, "view-after-typing", st.stream.syntax, st.stream.lines)
-	fresh := viewerBuildSyntaxDocument(context.Background(), st.path, st.content)
-	if !fresh.ready() || len(fresh.lines) != len(st.stream.syntax.lines) {
-		t.Fatalf("view syntax has %d lines, a fresh build has %d", len(st.stream.syntax.lines), len(fresh.lines))
+	fresh := highlight.Build(context.Background(), st.path, st.content)
+	if !fresh.Ready() || len(fresh.Lines) != len(st.stream.syntax.Lines) {
+		t.Fatalf("view syntax has %d lines, a fresh build has %d", len(st.stream.syntax.Lines), len(fresh.Lines))
 	}
-	for i := range fresh.lines {
-		got, _ := st.stream.syntaxLine(i)
-		if len(got) != len(fresh.lines[i].spans) {
-			t.Fatalf("line %d has %d spans, a fresh build has %d", i, len(got), len(fresh.lines[i].spans))
+	for i := range fresh.Lines {
+		got, _ := st.stream.syntax.Line(i)
+		if len(got) != len(fresh.Lines[i].Spans) {
+			t.Fatalf("line %d has %d spans, a fresh build has %d", i, len(got), len(fresh.Lines[i].Spans))
 		}
 	}
 }
@@ -398,7 +399,7 @@ func TestFileViewerSavingFromPreviewWritesTabsBack(t *testing.T) {
 		content:          sanitizeViewerContent(original),
 	}
 	st.stream.SetContent(st.content)
-	st.markdown.setSource(path, original)
+	st.markdown.SetSource(path, original)
 	ui := NewUI(fm.DefaultConfig())
 	ui.fileViewer = st
 	now := time.Now()

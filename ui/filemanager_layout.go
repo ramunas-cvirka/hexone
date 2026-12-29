@@ -5,6 +5,7 @@ package ui
 
 import (
 	"hexone/fm"
+	"hexone/ui/kit"
 	"hexone/ui/platform"
 	uitheme "hexone/ui/theme"
 	"hexone/ui/widget/table"
@@ -509,7 +510,7 @@ func (ui *UI) layoutFilePanes(th *material.Theme, gtx layout.Context) layout.Dim
 	if len(ui.filePanes) == 0 {
 		lbl := material.Body1(th, "No panes.")
 		lbl.Font.Typeface = ui.mainTypeface()
-		lbl.Color = hintColor
+		lbl.Color = kit.Colors().TextHint
 		return lbl.Layout(gtx)
 	}
 
@@ -582,7 +583,7 @@ func (ui *UI) layoutFilePaneSeams(gtx layout.Context, visible []visiblePane) {
 	widths := paneColumnWidths(gtx.Constraints.Max.X, len(visible))
 	x := 0
 	height := gtx.Constraints.Max.Y
-	base := color.NRGBA{R: 255, G: 255, B: 255, A: 22}
+	base := kit.Colors().Border
 	highlight := filePaneActiveBorderColor(palette.PaneBg)
 	terminalFocused := ui.terminalVisuallyFocused(gtx)
 	for i := 0; i < len(visible)-1; i++ {
@@ -680,7 +681,7 @@ func (ui *UI) layoutFilePane(th *material.Theme, gtx layout.Context, idx int, pa
 												}
 												lbl := material.Body2(th, pane.err)
 												lbl.Font.Typeface = ui.mainTypeface()
-												lbl.Color = color.NRGBA{R: 240, G: 90, B: 90, A: 255}
+												lbl.Color = kit.Colors().Error
 												lbl.MaxLines = 2
 												return lbl.Layout(gtx)
 											}),
@@ -778,17 +779,17 @@ func (ui *UI) layoutFilePaneNotice(th *material.Theme, gtx layout.Context, pane 
 	defer op.Offset(image.Pt(0, offsetY)).Push(gtx.Ops).Pop()
 	return layout.Inset{Top: unit.Dp(4), Left: unit.Dp(4), Right: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.NW.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return fillRoundedBox(
+			return kit.FillRounded(
 				gtx,
 				gtx.Dp(unit.Dp(filePaneOverlayCornerDp)),
-				scaleNoticeAlpha(color.NRGBA{R: 22, G: 30, B: 38, A: 234}, alpha),
-				scaleNoticeAlpha(color.NRGBA{R: 136, G: 168, B: 196, A: 132}, alpha),
+				scaleNoticeAlpha(kit.Colors().Note, alpha),
+				scaleNoticeAlpha(kit.Colors().BorderStrong, alpha),
 				func(gtx layout.Context) layout.Dimensions {
 					return layout.Inset{Left: unit.Dp(8), Right: unit.Dp(8), Top: unit.Dp(4), Bottom: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						lbl := material.Body2(th, pane.noticeText)
 						lbl.Font.Typeface = ui.mainTypeface()
 						lbl.TextSize = scaleThemeFontSize(th, 12)
-						lbl.Color = scaleNoticeAlpha(color.NRGBA{R: 220, G: 228, B: 236, A: 255}, alpha)
+						lbl.Color = scaleNoticeAlpha(kit.Colors().Text, alpha)
 						lbl.MaxLines = 2
 						lbl.Truncator = "…"
 						return lbl.Layout(gtx)
@@ -921,11 +922,11 @@ func (ui *UI) layoutFilePaneContextMenu(th *material.Theme, gtx layout.Context, 
 	hoverID := fileContextMenuHoveredItemID(pane, visiblePanels)
 	if hoverID != pane.ctxMenuHoverID {
 		pane.ctxMenuHoverID = hoverID
-		pane.ctxMenuHoverAnim.setHover(hoverID, gtx.Now)
+		pane.ctxMenuHoverAnim.SetHover(hoverID, gtx.Now)
 		gtx.Execute(op.InvalidateCmd{})
 	}
 
-	alpha, slideY, animating := popupOpenProgress(gtx.Now, pane.ctxMenuOpenedAt)
+	alpha, slideY, animating := kit.Opening(gtx.Now, pane.ctxMenuOpenedAt)
 	if animating {
 		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(16 * time.Millisecond)})
 	}
@@ -1020,7 +1021,7 @@ func (ui *UI) measuredFileContextMenuPanelWidth(th *material.Theme, gtx layout.C
 		lbl.TextSize = ui.functionBarTextSize()
 		lbl.Font.Weight = font.Medium
 		lbl.MaxLines = 1
-		return measureLabelUnconstrained(gtx, lbl).Size.X
+		return kit.MeasureLabel(gtx, lbl).Size.X
 	}
 	if title := strings.TrimSpace(spec.Title); title != "" {
 		lbl := material.Caption(th, title)
@@ -1028,7 +1029,7 @@ func (ui *UI) measuredFileContextMenuPanelWidth(th *material.Theme, gtx layout.C
 		lbl.TextSize = scaleConfigFontSize(ui.fmCfg, 9)
 		lbl.Font.Weight = font.Medium
 		lbl.MaxLines = 1
-		if measured := measureLabelUnconstrained(gtx, lbl).Size.X + gtx.Dp(unit.Dp(14)); measured > width {
+		if measured := kit.MeasureLabel(gtx, lbl).Size.X + gtx.Dp(unit.Dp(14)); measured > width {
 			width = measured
 		}
 	}
@@ -1121,28 +1122,28 @@ func (ui *UI) layoutFilePaneContextMenuPanel(th *material.Theme, gtx layout.Cont
 	childGTX := gtx
 	childGTX.Constraints = layout.Exact(panelSize)
 	offset := op.Offset(anchor).Push(gtx.Ops)
-	_ = fixedWidth(childGTX, panelSize.X, func(gtx layout.Context) layout.Dimensions {
-		return fillRoundedClipBox(
+	_ = kit.FixedWidth(childGTX, panelSize.X, func(gtx layout.Context) layout.Dimensions {
+		return kit.FillRoundedClip(
 			gtx,
 			gtx.Dp(unit.Dp(filePaneOverlayCornerDp)),
-			scaleColorAlpha(theme.Bg, alpha),
-			scaleColorAlpha(theme.Border, alpha),
+			kit.Fade(theme.Bg, alpha),
+			kit.Fade(theme.Border, alpha),
 			func(gtx layout.Context) layout.Dimensions {
 				y := 0
 				children := make([]layout.FlexChild, 0, len(spec.Items)+1)
 				if strings.TrimSpace(spec.Title) != "" {
 					titleH := ui.fileContextMenuTitleHeight(gtx)
 					children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return fixedHeight(gtx, titleH, func(gtx layout.Context) layout.Dimensions {
+						return kit.FixedHeight(gtx, titleH, func(gtx layout.Context) layout.Dimensions {
 							return layout.Inset{Left: unit.Dp(7), Right: unit.Dp(7), Top: unit.Dp(4), Bottom: unit.Dp(2)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 								lbl := material.Caption(th, spec.Title)
 								lbl.Font.Typeface = ui.mainTypeface()
 								lbl.TextSize = scaleConfigFontSize(ui.fmCfg, 9)
 								lbl.Font.Weight = font.Medium
-								lbl.Color = scaleColorAlpha(theme.Title, alpha)
+								lbl.Color = kit.Fade(theme.Title, alpha)
 								lbl.MaxLines = 1
 								lbl.Truncator = "…"
-								return layoutVCenteredLabel(gtx, lbl)
+								return kit.CenteredLabel(gtx, lbl)
 							})
 						})
 					}))
@@ -1153,13 +1154,13 @@ func (ui *UI) layoutFilePaneContextMenuPanel(th *material.Theme, gtx layout.Cont
 					if item.Separator {
 						sepH := ui.fileContextMenuSeparatorHeight(gtx)
 						children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return fixedHeight(gtx, sepH, func(gtx layout.Context) layout.Dimensions {
+							return kit.FixedHeight(gtx, sepH, func(gtx layout.Context) layout.Dimensions {
 								return layout.Inset{Left: unit.Dp(6), Right: unit.Dp(6), Top: unit.Dp(3), Bottom: unit.Dp(3)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 									h := gtx.Dp(unit.Dp(1))
 									if h < 1 {
 										h = 1
 									}
-									return fillBgExact(gtx, scaleColorAlpha(theme.Divider, alpha), func(gtx layout.Context) layout.Dimensions {
+									return kit.Fill(gtx, kit.Fade(theme.Divider, alpha), func(gtx layout.Context) layout.Dimensions {
 										return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, h)}
 									})
 								})
@@ -1175,7 +1176,7 @@ func (ui *UI) layoutFilePaneContextMenuPanel(th *material.Theme, gtx layout.Cont
 					children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						active := activeID == item.ID && item.hasSubmenu()
 						click := pane.contextMenuClick(item.ID)
-						hoverFill, hoverAnim := pane.ctxMenuHoverAnim.hoverFill(gtx.Now, item.ID)
+						hoverFill, hoverAnim := pane.ctxMenuHoverAnim.Hover(gtx.Now, item.ID)
 						dims, hovered, animating := ui.layoutFilePaneContextMenuItem(th, gtx, theme, click, item, active, hoverFill, alpha, rowH)
 						if hovered {
 							state.hoveredAny = true
@@ -1197,7 +1198,7 @@ func (ui *UI) layoutFilePaneContextMenuPanel(th *material.Theme, gtx layout.Cont
 	return state
 }
 
-func (ui *UI) layoutFilePaneContextMenuItem(th *material.Theme, gtx layout.Context, theme filePanePopupTheme, click *widget.Clickable, item fileContextMenuItem, active bool, hoverFill, alpha float32, rowH int) (layout.Dimensions, bool, bool) {
+func (ui *UI) layoutFilePaneContextMenuItem(th *material.Theme, gtx layout.Context, theme kit.PopupColors, click *widget.Clickable, item fileContextMenuItem, active bool, hoverFill, alpha float32, rowH int) (layout.Dimensions, bool, bool) {
 	if click == nil {
 		return layout.Dimensions{}, false, false
 	}
@@ -1209,24 +1210,24 @@ func (ui *UI) layoutFilePaneContextMenuItem(th *material.Theme, gtx layout.Conte
 			pointer.CursorPointer.Add(gtx.Ops)
 		}
 		bg := color.NRGBA{}
-		fg := scaleColorAlpha(theme.Text, alpha)
-		detailColor := scaleColorAlpha(theme.Muted, alpha)
+		fg := kit.Fade(theme.Text, alpha)
+		detailColor := kit.Fade(theme.Muted, alpha)
 		if item.Disabled {
-			fg = scaleColorAlpha(theme.DisabledText, alpha)
+			fg = kit.Fade(theme.DisabledText, alpha)
 			detailColor = fg
 		}
 		if active {
-			bg = scaleColorAlpha(theme.HoverBg, alpha)
-			fg = scaleColorAlpha(theme.HoverText, alpha)
-			detailColor = scaleColorAlpha(mixNRGBA(theme.HoverText, theme.HoverBg, 0.48), alpha)
+			bg = kit.Fade(theme.HoverBg, alpha)
+			fg = kit.Fade(theme.HoverText, alpha)
+			detailColor = kit.Fade(kit.Mix(theme.HoverText, theme.HoverBg, 0.48), alpha)
 		} else if !item.Disabled && hoverT > 0 {
-			bg = scaleColorAlpha(theme.HoverBg, alpha*hoverT)
-			fg = scaleColorAlpha(mixNRGBA(theme.Text, theme.HoverText, hoverT), alpha)
-			detailColor = scaleColorAlpha(mixNRGBA(theme.Muted, mixNRGBA(theme.HoverText, theme.HoverBg, 0.48), hoverT), alpha)
+			bg = kit.Fade(theme.HoverBg, alpha*hoverT)
+			fg = kit.Fade(kit.Mix(theme.Text, theme.HoverText, hoverT), alpha)
+			detailColor = kit.Fade(kit.Mix(theme.Muted, kit.Mix(theme.HoverText, theme.HoverBg, 0.48), hoverT), alpha)
 		}
-		return fixedWidth(gtx, gtx.Constraints.Max.X, func(gtx layout.Context) layout.Dimensions {
-			return fixedHeight(gtx, rowH, func(gtx layout.Context) layout.Dimensions {
-				return fillBgExact(gtx, bg, func(gtx layout.Context) layout.Dimensions {
+		return kit.FixedWidth(gtx, gtx.Constraints.Max.X, func(gtx layout.Context) layout.Dimensions {
+			return kit.FixedHeight(gtx, rowH, func(gtx layout.Context) layout.Dimensions {
+				return kit.Fill(gtx, bg, func(gtx layout.Context) layout.Dimensions {
 					return layout.Inset{Left: unit.Dp(7), Right: unit.Dp(4), Top: unit.Dp(4), Bottom: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
 							layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
@@ -1238,7 +1239,7 @@ func (ui *UI) layoutFilePaneContextMenuItem(th *material.Theme, gtx layout.Conte
 									lbl.Color = fg
 									lbl.MaxLines = 1
 									lbl.Truncator = "…"
-									return layoutVCenteredLabel(gtx, lbl)
+									return kit.CenteredLabel(gtx, lbl)
 								}
 								return layout.Flex{Axis: layout.Vertical, Spacing: layout.SpaceStart}.Layout(gtx,
 									layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -1273,7 +1274,7 @@ func (ui *UI) layoutFilePaneContextMenuItem(th *material.Theme, gtx layout.Conte
 									lbl.Font.Weight = font.Medium
 									lbl.Color = fg
 									lbl.MaxLines = 1
-									return layoutVCenteredLabel(gtx, lbl)
+									return kit.CenteredLabel(gtx, lbl)
 								})
 							}),
 						)
@@ -1319,7 +1320,7 @@ func filePaneTableTextMeasure(th *material.Theme, gtx layout.Context, style file
 		lbl.TextSize = style.textSize
 		lbl.MaxLines = 1
 		lbl.Truncator = ""
-		return measureLabelUnconstrained(gtx, lbl).Size.X
+		return kit.MeasureLabel(gtx, lbl).Size.X
 	})
 }
 
@@ -1568,13 +1569,13 @@ func (ui *UI) layoutFilePaneInlineNameEditor(th *material.Theme, gtx layout.Cont
 	ed.Font.Typeface = ui.mainTypeface()
 	ed.TextSize = pane.table.TextSize
 	ed.Color = pane.model.paneTextColor()
-	ed.HintColor = hintColor
+	ed.HintColor = kit.Colors().TextHint
 
 	m := op.Record(gtx.Ops)
 	childGTX := gtx
 	childGTX.Constraints = layout.Exact(rect.Size())
-	_ = ui.layoutEditorWithContextMenu(th, childGTX, "pane-name-"+strconv.Itoa(idx), &pane.inlineNameEdit, true, func(gtx layout.Context) layout.Dimensions {
-		return layoutCompactNeutralEditorBox(gtx, gtx.Focused(&pane.inlineNameEdit), true, ed.Layout)
+	_ = ui.layoutEditorWithContextMenu(childGTX, "pane-name-"+strconv.Itoa(idx), &pane.inlineNameEdit, true, func(gtx layout.Context) layout.Dimensions {
+		return kit.CompactField(gtx, gtx.Focused(&pane.inlineNameEdit), true, ed.Layout)
 	})
 	call := m.Stop()
 
@@ -1630,12 +1631,12 @@ func (ui *UI) layoutFilePaneTabConnector(gtx layout.Context, paneIdx int, pane *
 		return layout.Dimensions{Size: image.Pt(0, h)}
 	}
 
-	geometry := appTabStripGeometry{}
+	strip := &kit.Strip{}
 	if ui != nil && paneIdx >= 0 && paneIdx < len(ui.filePaneTabs) {
-		geometry = ui.filePaneTabs[paneIdx].geometry
+		strip = &ui.filePaneTabs[paneIdx].strip
 	}
-	activeMin := max(0, min(w, geometry.activeMinX))
-	activeMax := max(activeMin, min(w, geometry.activeMaxX))
+	activeMin := max(0, min(w, strip.ActiveFrom))
+	activeMax := max(activeMin, min(w, strip.ActiveTo))
 	palette := filePanePaletteFromConfig(ui.fmCfg)
 	paint.FillShape(gtx.Ops, palette.CurrentDirBg, clip.Rect(image.Rect(0, 0, w, h)).Op())
 
@@ -1655,7 +1656,7 @@ func (ui *UI) layoutFilePaneTabConnector(gtx layout.Context, paneIdx int, pane *
 
 	var rail clip.Path
 	rail.Begin(gtx.Ops)
-	if geometry.activeVisible && activeMax > activeMin {
+	if strip.ActiveVisible && activeMax > activeMin {
 		leftNotch := float32(activeMin)
 		rightNotch := float32(activeMax)
 		if activeMin <= 0 {
@@ -1731,7 +1732,7 @@ func (ui *UI) layoutFilePanePathArea(th *material.Theme, gtx layout.Context, idx
 	return pane.pathRowClick.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		stripH := ui.filePaneHeaderStripHeight(gtx, pane)
 		return layout.Inset{Top: unit.Dp(1), Bottom: unit.Dp(1)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return fixedHeight(gtx, stripH, func(gtx layout.Context) layout.Dimensions {
+			return kit.FixedHeight(gtx, stripH, func(gtx layout.Context) layout.Dimensions {
 				return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					gtx.Constraints.Min.X = gtx.Constraints.Max.X
 					return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -1824,7 +1825,7 @@ func (ui *UI) layoutFilePanePathFill(th *material.Theme, gtx layout.Context, pan
 		return layout.Dimensions{Size: image.Pt(w, fillH)}
 	}
 	palette := filePanePaletteFromConfig(ui.fmCfg)
-	return fixedHeight(gtx, fillH, func(gtx layout.Context) layout.Dimensions {
+	return kit.FixedHeight(gtx, fillH, func(gtx layout.Context) layout.Dimensions {
 		return layoutFilePaneFrameLine(gtx, w, filePanePathFrameColor(palette))
 	})
 }
@@ -1834,35 +1835,31 @@ func filePanePathBaseColor(palette filePanePalette) color.NRGBA {
 }
 
 func filePanePathMutedColor(palette filePanePalette) color.NRGBA {
-	return mixNRGBA(palette.CurrentDirFg, hintColor, 0.38)
+	return kit.Mix(palette.CurrentDirFg, kit.Colors().TextHint, 0.38)
 }
 
 func filePanePathFrameColor(palette filePanePalette) color.NRGBA {
-	out := mixNRGBA(palette.CurrentDirFg, palette.CurrentDirBg, 0.48)
+	out := kit.Mix(palette.CurrentDirFg, palette.CurrentDirBg, 0.48)
 	out.A = 170
 	return out
 }
 
 func filePanePathIndicatorColor(palette filePanePalette) color.NRGBA {
-	luma := 0.2126*float64(palette.CurrentDirBg.R) + 0.7152*float64(palette.CurrentDirBg.G) + 0.0722*float64(palette.CurrentDirBg.B)
-	if luma >= 150 {
-		return color.NRGBA{R: 0, G: 102, B: 138, A: 255}
-	}
-	return color.NRGBA{R: 92, G: 214, B: 255, A: 255}
+	return kit.Readable(kit.Colors().KeyName, palette.CurrentDirBg, 4.5)
 }
 
 func filePanePathRowColors(palette filePanePalette) (bg, border color.NRGBA) {
 	bg = palette.CurrentDirBg
-	border = mixNRGBA(palette.CurrentDirFg, palette.CurrentDirBg, 0.78)
+	border = kit.Mix(palette.CurrentDirFg, palette.CurrentDirBg, 0.78)
 	border.A = 34
 	return bg, border
 }
 
 func filePanePathHoverColors(palette filePanePalette) (bg, fg, border color.NRGBA) {
-	bg = mixNRGBA(palette.CurrentDirBg, palette.HoverBg, 0.78)
+	bg = kit.Mix(palette.CurrentDirBg, palette.HoverBg, 0.78)
 	bg.A = 255
 	fg = bestContrastColor(bg, palette.HoverFg, palette.CurrentDirFg)
-	border = mixNRGBA(fg, bg, 0.52)
+	border = kit.Mix(fg, bg, 0.52)
 	border.A = 88
 	return bg, fg, border
 }
@@ -1899,7 +1896,7 @@ func (ui *UI) layoutFilePanePathSegmentLabel(th *material.Theme, gtx layout.Cont
 		segH = gtx.Dp(unit.Dp(18))
 	}
 	content := func(gtx layout.Context) layout.Dimensions {
-		return fixedHeight(gtx, segH, func(gtx layout.Context) layout.Dimensions {
+		return kit.FixedHeight(gtx, segH, func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				typeface, textSize := ui.filePaneHeaderTextStyle(pane)
 				lbl := material.Body2(th, label)
@@ -1908,14 +1905,14 @@ func (ui *UI) layoutFilePanePathSegmentLabel(th *material.Theme, gtx layout.Cont
 				lbl.TextSize = textSize
 				lbl.Color = fg
 				lbl.MaxLines = 1
-				return layoutVCenteredLabel(gtx, lbl)
+				return kit.CenteredLabel(gtx, lbl)
 			})
 		})
 	}
 	if bg.A == 0 && border.A == 0 {
 		return content(gtx)
 	}
-	return fillFlatBox(gtx, bg, border, content)
+	return kit.FillFlat(gtx, bg, border, content)
 }
 
 func (ui *UI) layoutFilePanePath(th *material.Theme, gtx layout.Context, idx int, pane *filePaneState, active bool) layout.Dimensions {
@@ -2164,7 +2161,7 @@ func (ui *UI) filePaneBreadcrumbTextWidth(th *material.Theme, gtx layout.Context
 	label.Font.Weight = weight
 	label.TextSize = textSize
 	label.MaxLines = 1
-	return measureLabelUnconstrained(gtx, label).Size.X
+	return kit.MeasureLabel(gtx, label).Size.X
 }
 
 func (ui *UI) filePaneBreadcrumbSegmentBudget(th *material.Theme, gtx layout.Context, pane *filePaneState) int {
@@ -2341,8 +2338,8 @@ func (ui *UI) layoutFilePanePathEditor(th *material.Theme, gtx layout.Context, i
 	ed.Color = palette.PaneFg
 	ed.HintColor = filePanePathMutedColor(palette)
 
-	return ui.layoutEditorWithContextMenu(th, gtx, "pane-path-"+strconv.Itoa(idx), &pane.pathEdit, true, func(gtx layout.Context) layout.Dimensions {
-		return layoutNeutralEditorBox(gtx, gtx.Focused(&pane.pathEdit), true, ed.Layout)
+	return ui.layoutEditorWithContextMenu(gtx, "pane-path-"+strconv.Itoa(idx), &pane.pathEdit, true, func(gtx layout.Context) layout.Dimensions {
+		return kit.Field(gtx, gtx.Focused(&pane.pathEdit), true, ed.Layout)
 	})
 }
 
@@ -2422,7 +2419,7 @@ func (ui *UI) layoutFilePaneSortMenu(th *material.Theme, gtx layout.Context, idx
 		}
 	}
 
-	alpha, slideY, animating := popupOpenProgress(gtx.Now, pane.sortMenuOpenedAt)
+	alpha, slideY, animating := kit.Opening(gtx.Now, pane.sortMenuOpenedAt)
 	if animating {
 		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(16 * time.Millisecond)})
 	}
@@ -2493,32 +2490,32 @@ func (ui *UI) layoutFilePaneSortMenuCard(th *material.Theme, gtx layout.Context,
 	hoverID := filePaneSortOptionHoveredID(pane, sortOptions)
 	if hoverID != pane.sortMenuHoverID {
 		pane.sortMenuHoverID = hoverID
-		pane.sortMenuHoverAnim.setHover(hoverID, gtx.Now)
+		pane.sortMenuHoverAnim.SetHover(hoverID, gtx.Now)
 		gtx.Execute(op.InvalidateCmd{})
 	}
 
-	return fixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
+	return kit.FixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
 		return pane.sortMenuClick.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return fillRoundedClipBox(
+			return kit.FillRoundedClip(
 				gtx,
 				gtx.Dp(unit.Dp(filePaneOverlayCornerDp)),
-				scaleColorAlpha(theme.Bg, alpha),
-				scaleColorAlpha(theme.Border, alpha),
+				kit.Fade(theme.Bg, alpha),
+				kit.Fade(theme.Border, alpha),
 				func(gtx layout.Context) layout.Dimensions {
 					children := make([]layout.FlexChild, 0, len(sortOptions)+1)
 					// Title row.
 					children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						titleH := filePaneSortMenuTitleHeight(gtx)
-						return fixedHeight(gtx, titleH, func(gtx layout.Context) layout.Dimensions {
+						return kit.FixedHeight(gtx, titleH, func(gtx layout.Context) layout.Dimensions {
 							return layout.Inset{Left: unit.Dp(7), Right: unit.Dp(7), Top: unit.Dp(3), Bottom: unit.Dp(1)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 								lbl := material.Caption(th, "Sort by")
 								lbl.Font.Typeface = ui.mainTypeface()
 								lbl.TextSize = scaleConfigFontSize(ui.fmCfg, 9)
-								lbl.Color = scaleColorAlpha(theme.Title, alpha)
+								lbl.Color = kit.Fade(theme.Title, alpha)
 								lbl.MaxLines = 1
 								lbl.Font.Weight = font.Medium
 								lbl.Truncator = "…"
-								return layoutVCenteredLabel(gtx, lbl)
+								return kit.CenteredLabel(gtx, lbl)
 							})
 						})
 					}))
@@ -2528,24 +2525,24 @@ func (ui *UI) layoutFilePaneSortMenuCard(th *material.Theme, gtx layout.Context,
 						active := pane.sortKey == opt.key
 						children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 							rowH := filePaneSortMenuRowHeight(gtx)
-							hoverFill, hoverAnim := pane.sortMenuHoverAnim.hoverFill(gtx.Now, filePaneSortOptionID(opt.key))
+							hoverFill, hoverAnim := pane.sortMenuHoverAnim.Hover(gtx.Now, filePaneSortOptionID(opt.key))
 							if hoverAnim {
 								gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(16 * time.Millisecond)})
 							}
 							hoverT := smoothstep01(clamp01(hoverFill))
 							bg := color.NRGBA{}
-							fg := scaleColorAlpha(theme.Text, alpha)
+							fg := kit.Fade(theme.Text, alpha)
 							labelWeight := font.Normal
 							if active {
-								bg = scaleColorAlpha(theme.ActiveBg, alpha)
-								fg = scaleColorAlpha(theme.ActiveText, alpha)
+								bg = kit.Fade(theme.ActiveBg, alpha)
+								fg = kit.Fade(theme.ActiveText, alpha)
 								labelWeight = font.Medium
 							} else if hoverT > 0 {
-								bg = scaleColorAlpha(theme.HoverBg, alpha*hoverT)
-								fg = scaleColorAlpha(mixNRGBA(theme.Text, theme.HoverText, hoverT), alpha)
+								bg = kit.Fade(theme.HoverBg, alpha*hoverT)
+								fg = kit.Fade(kit.Mix(theme.Text, theme.HoverText, hoverT), alpha)
 							}
-							return fixedHeight(gtx, rowH, func(gtx layout.Context) layout.Dimensions {
-								return fillBgExact(gtx, bg, func(gtx layout.Context) layout.Dimensions {
+							return kit.FixedHeight(gtx, rowH, func(gtx layout.Context) layout.Dimensions {
+								return kit.Fill(gtx, bg, func(gtx layout.Context) layout.Dimensions {
 									return pane.sortOptionBtns[i].Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 										pointer.CursorPointer.Add(gtx.Ops)
 										return layout.Inset{Left: unit.Dp(8), Right: unit.Dp(8), Top: unit.Dp(2), Bottom: unit.Dp(2)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -2557,7 +2554,7 @@ func (ui *UI) layoutFilePaneSortMenuCard(th *material.Theme, gtx layout.Context,
 													lbl.TextSize = ui.functionBarTextSize()
 													lbl.Color = fg
 													lbl.MaxLines = 1
-													return layoutVCenteredLabel(gtx, lbl)
+													return kit.CenteredLabel(gtx, lbl)
 												}),
 												layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 													if !active {
@@ -2572,7 +2569,7 @@ func (ui *UI) layoutFilePaneSortMenuCard(th *material.Theme, gtx layout.Context,
 													lbl.TextSize = ui.functionBarTextSize()
 													lbl.Color = fg
 													lbl.MaxLines = 1
-													return layoutVCenteredLabel(gtx, lbl)
+													return kit.CenteredLabel(gtx, lbl)
 												}),
 											)
 										})
@@ -2686,6 +2683,16 @@ func (ui *UI) processFilePaneDisconnectInput(gtx layout.Context, idx int, pane *
 	return false
 }
 
+// paneHeaderButtonColors are those of a button in a pane's header, which shows
+// the header behind it until it is used.
+func paneHeaderButtonColors(state kit.Control) (bg, ink color.NRGBA) {
+	bg, _, ink = state.Colors()
+	if !state.Hovered && !state.On {
+		bg = color.NRGBA{}
+	}
+	return bg, ink
+}
+
 func (ui *UI) layoutFilePaneControlStrip(th *material.Theme, gtx layout.Context, idx int, pane *filePaneState) layout.Dimensions {
 	if pane == nil {
 		return layout.Dimensions{}
@@ -2702,7 +2709,7 @@ func (ui *UI) layoutFilePaneControlStrip(th *material.Theme, gtx layout.Context,
 
 	stripH := ui.filePaneHeaderStripHeight(gtx, pane)
 	palette := filePanePaletteFromConfig(ui.fmCfg)
-	return fixedHeight(gtx, stripH, func(gtx layout.Context) layout.Dimensions {
+	return kit.FixedHeight(gtx, stripH, func(gtx layout.Context) layout.Dimensions {
 		var sortW, separatorAfterSortW, favoriteW, remoteSeparatorW, disconnectW, closeW int
 		children := make([]layout.FlexChild, 0, 12)
 		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -2711,12 +2718,7 @@ func (ui *UI) layoutFilePaneControlStrip(th *material.Theme, gtx layout.Context,
 		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return pane.modeClick.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				pointer.CursorPointer.Add(gtx.Ops)
-				bg := color.NRGBA{}
-				iconColor := color.NRGBA{R: 210, G: 210, B: 210, A: 255}
-				if pane.modeClick.Hovered() {
-					bg = color.NRGBA{R: 28, G: 34, B: 48, A: 255}
-					iconColor = color.NRGBA{R: 230, G: 236, B: 255, A: 255}
-				}
+				bg, iconColor := paneHeaderButtonColors(kit.Control{Hovered: pane.modeClick.Hovered()})
 				return ui.layoutFilePaneModeBadge(gtx, pane, stripH, bg, iconColor)
 			})
 		}))
@@ -2726,16 +2728,8 @@ func (ui *UI) layoutFilePaneControlStrip(th *material.Theme, gtx layout.Context,
 		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			dims := pane.sortClick.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				pointer.CursorPointer.Add(gtx.Ops)
-				bg := color.NRGBA{}
-				fg := txtColor
-				if pane.sortMenuOpen {
-					bg = color.NRGBA{R: 68, G: 92, B: 180, A: 255}
-					fg = color.NRGBA{R: 240, G: 246, B: 255, A: 255}
-				} else if pane.sortClick.Hovered() {
-					bg = color.NRGBA{R: 28, G: 34, B: 48, A: 255}
-					fg = color.NRGBA{R: 230, G: 236, B: 255, A: 255}
-				}
-				return fillBgExact(gtx, bg, func(gtx layout.Context) layout.Dimensions {
+				bg, fg := paneHeaderButtonColors(kit.Control{Hovered: pane.sortClick.Hovered(), On: pane.sortMenuOpen})
+				return kit.Fill(gtx, bg, func(gtx layout.Context) layout.Dimensions {
 					return layout.Inset{Top: unit.Dp(2), Bottom: unit.Dp(2)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
 							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -2746,7 +2740,7 @@ func (ui *UI) layoutFilePaneControlStrip(th *material.Theme, gtx layout.Context,
 								lbl.TextSize = textSize
 								lbl.Color = fg
 								lbl.MaxLines = 1
-								return layoutInkVCenteredLabel(gtx, lbl)
+								return kit.InkCenteredLabel(gtx, lbl)
 							}),
 							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 								_, textSize := ui.filePaneHeaderTextStyle(pane)
@@ -2767,16 +2761,8 @@ func (ui *UI) layoutFilePaneControlStrip(th *material.Theme, gtx layout.Context,
 		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			dims := pane.favoriteClick.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				pointer.CursorPointer.Add(gtx.Ops)
-				bg := color.NRGBA{}
-				fg := txtColor
-				if pane.favoriteMenuOpen {
-					bg = color.NRGBA{R: 68, G: 92, B: 180, A: 255}
-					fg = color.NRGBA{R: 240, G: 246, B: 255, A: 255}
-				} else if pane.favoriteClick.Hovered() {
-					bg = color.NRGBA{R: 28, G: 34, B: 48, A: 255}
-					fg = color.NRGBA{R: 230, G: 236, B: 255, A: 255}
-				}
-				return fillBgExact(gtx, bg, func(gtx layout.Context) layout.Dimensions {
+				bg, fg := paneHeaderButtonColors(kit.Control{Hovered: pane.favoriteClick.Hovered(), On: pane.favoriteMenuOpen})
+				return kit.Fill(gtx, bg, func(gtx layout.Context) layout.Dimensions {
 					return layout.Inset{Top: unit.Dp(2), Bottom: unit.Dp(2)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						size := ui.filePaneHeaderIconSize(gtx, pane) - 1
 						if size < 1 {
@@ -2805,13 +2791,8 @@ func (ui *UI) layoutFilePaneControlStrip(th *material.Theme, gtx layout.Context,
 			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				dims := pane.disconnectClick.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					pointer.CursorPointer.Add(gtx.Ops)
-					bg := color.NRGBA{}
-					iconColor := txtColor
-					if pane.disconnectClick.Hovered() {
-						bg = color.NRGBA{R: 56, G: 38, B: 38, A: 255}
-						iconColor = color.NRGBA{R: 255, G: 208, B: 208, A: 255}
-					}
-					return fillBgExact(gtx, bg, func(gtx layout.Context) layout.Dimensions {
+					bg, iconColor := paneHeaderButtonColors(kit.Control{Hovered: pane.disconnectClick.Hovered(), Danger: true})
+					return kit.Fill(gtx, bg, func(gtx layout.Context) layout.Dimensions {
 						return layout.Inset{Top: unit.Dp(2), Bottom: unit.Dp(2)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 							size := ui.filePaneHeaderIconSize(gtx, pane) - 1
 							if size < 1 {
@@ -2853,8 +2834,8 @@ func (ui *UI) layoutFilePaneControlStrip(th *material.Theme, gtx layout.Context,
 }
 
 func (ui *UI) layoutFilePaneModeBadge(gtx layout.Context, pane *filePaneState, stripH int, bg, iconColor color.NRGBA) layout.Dimensions {
-	return fillBgExact(gtx, bg, func(gtx layout.Context) layout.Dimensions {
-		return fixedHeight(gtx, stripH, func(gtx layout.Context) layout.Dimensions {
+	return kit.Fill(gtx, bg, func(gtx layout.Context) layout.Dimensions {
+		return kit.FixedHeight(gtx, stripH, func(gtx layout.Context) layout.Dimensions {
 			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				iconSize := ui.filePaneHeaderIconSize(gtx, pane)
 				height := iconSize * 9 / 13
@@ -2956,7 +2937,7 @@ func (ui *UI) filePaneFrameEdgeWidth(th *material.Theme, gtx layout.Context, pan
 	probe.Font.Weight = font.Normal
 	probe.TextSize = textSize
 	probe.MaxLines = 1
-	w := measureLabelUnconstrained(gtx, probe).Size.X
+	w := kit.MeasureLabel(gtx, probe).Size.X
 	if w < 1 {
 		w = 1
 	}
@@ -3182,7 +3163,7 @@ func (ui *UI) layoutFilePaneDriveMenu(th *material.Theme, gtx layout.Context, id
 		return layout.Dimensions{}
 	}
 
-	alpha, slideY, animating := popupOpenProgress(gtx.Now, pane.driveMenuOpenedAt)
+	alpha, slideY, animating := kit.Opening(gtx.Now, pane.driveMenuOpenedAt)
 	if animating {
 		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(16 * time.Millisecond)})
 	}
@@ -3252,7 +3233,7 @@ func (ui *UI) driveMenuCardWidth(th *material.Theme, gtx layout.Context, drives 
 		lbl.Font.Weight = font.Medium
 		lbl.TextSize = ui.functionBarTextSize()
 		lbl.MaxLines = 1
-		if w := measureLabelUnconstrained(gtx, lbl).Size.X; w > maxTextW {
+		if w := kit.MeasureLabel(gtx, lbl).Size.X; w > maxTextW {
 			maxTextW = w
 		}
 	}
@@ -3289,29 +3270,29 @@ func (ui *UI) layoutFilePaneDriveMenuCard(th *material.Theme, gtx layout.Context
 	}
 	if hoverID != pane.driveMenuHoverID {
 		pane.driveMenuHoverID = hoverID
-		pane.driveMenuHoverAnim.setHover(hoverID, gtx.Now)
+		pane.driveMenuHoverAnim.SetHover(hoverID, gtx.Now)
 		gtx.Execute(op.InvalidateCmd{})
 	}
 
-	return fixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
-		return fillRoundedClipBox(
+	return kit.FixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
+		return kit.FillRoundedClip(
 			gtx,
 			gtx.Dp(unit.Dp(filePaneOverlayCornerDp)),
-			scaleColorAlpha(theme.Bg, alpha),
-			scaleColorAlpha(theme.Border, alpha),
+			kit.Fade(theme.Bg, alpha),
+			kit.Fade(theme.Border, alpha),
 			func(gtx layout.Context) layout.Dimensions {
 				children := make([]layout.FlexChild, 0, len(drives)+1)
 				children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return fixedHeight(gtx, ui.fileContextMenuTitleHeight(gtx), func(gtx layout.Context) layout.Dimensions {
+					return kit.FixedHeight(gtx, ui.fileContextMenuTitleHeight(gtx), func(gtx layout.Context) layout.Dimensions {
 						return layout.Inset{Left: unit.Dp(7), Right: unit.Dp(7), Top: unit.Dp(4), Bottom: unit.Dp(2)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 							lbl := material.Caption(th, "Drives")
 							lbl.Font.Typeface = ui.mainTypeface()
 							lbl.Font.Weight = font.Medium
 							lbl.TextSize = scaleConfigFontSize(ui.fmCfg, 9)
-							lbl.Color = scaleColorAlpha(theme.Title, alpha)
+							lbl.Color = kit.Fade(theme.Title, alpha)
 							lbl.MaxLines = 1
 							lbl.Truncator = "…"
-							return layoutVCenteredLabel(gtx, lbl)
+							return kit.CenteredLabel(gtx, lbl)
 						})
 					})
 				}))
@@ -3321,7 +3302,7 @@ func (ui *UI) layoutFilePaneDriveMenuCard(th *material.Theme, gtx layout.Context
 					children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						current := strings.EqualFold(currentDrive, localDriveRoot(drive)) || strings.EqualFold(currentDrive, drive)
 						selected := i == selectedIndex
-						hoverFill, hoverAnim := pane.driveMenuHoverAnim.hoverFill(gtx.Now, drive)
+						hoverFill, hoverAnim := pane.driveMenuHoverAnim.Hover(gtx.Now, drive)
 						if hoverAnim {
 							gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(16 * time.Millisecond)})
 						}
@@ -3339,7 +3320,7 @@ func (ui *UI) layoutFilePaneDriveMenuCard(th *material.Theme, gtx layout.Context
 	})
 }
 
-func (ui *UI) layoutFilePaneDriveMenuItem(th *material.Theme, gtx layout.Context, theme filePanePopupTheme, click *widget.Clickable, drive string, current, selected bool, selectedFill, alpha float32) layout.Dimensions {
+func (ui *UI) layoutFilePaneDriveMenuItem(th *material.Theme, gtx layout.Context, theme kit.PopupColors, click *widget.Clickable, drive string, current, selected bool, selectedFill, alpha float32) layout.Dimensions {
 	if click == nil {
 		return layout.Dimensions{}
 	}
@@ -3350,31 +3331,31 @@ func (ui *UI) layoutFilePaneDriveMenuItem(th *material.Theme, gtx layout.Context
 		pointer.CursorPointer.Add(gtx.Ops)
 
 		bg := color.NRGBA{}
-		fg := scaleColorAlpha(theme.Text, alpha)
+		fg := kit.Fade(theme.Text, alpha)
 		weight := font.Medium
 
 		if current {
-			bg = scaleColorAlpha(mixNRGBA(theme.Bg, theme.ActiveBg, 0.58), alpha)
-			fg = scaleColorAlpha(theme.ActiveText, alpha)
+			bg = kit.Fade(kit.Mix(theme.Bg, theme.ActiveBg, 0.58), alpha)
+			fg = kit.Fade(theme.ActiveText, alpha)
 		}
 
 		accent := color.NRGBA{}
 		if selected && selectedT > 0 {
-			selectedBg := mixNRGBA(theme.HoverBg, theme.ActiveBg, 0.42)
+			selectedBg := kit.Mix(theme.HoverBg, theme.ActiveBg, 0.42)
 			selectedText := bestContrastColor(selectedBg, theme.ActiveText, theme.HoverText, theme.Text)
 			if current {
-				bg = scaleColorAlpha(mixNRGBA(bg, selectedBg, 0.82*selectedT), alpha)
-				fg = scaleColorAlpha(mixNRGBA(theme.ActiveText, selectedText, 0.44*selectedT), alpha)
+				bg = kit.Fade(kit.Mix(bg, selectedBg, 0.82*selectedT), alpha)
+				fg = kit.Fade(kit.Mix(theme.ActiveText, selectedText, 0.44*selectedT), alpha)
 			} else {
-				bg = scaleColorAlpha(mixNRGBA(theme.Bg, selectedBg, 0.9*selectedT), alpha)
-				fg = scaleColorAlpha(mixNRGBA(theme.Text, selectedText, 0.88*selectedT), alpha)
+				bg = kit.Fade(kit.Mix(theme.Bg, selectedBg, 0.9*selectedT), alpha)
+				fg = kit.Fade(kit.Mix(theme.Text, selectedText, 0.88*selectedT), alpha)
 			}
-			accent = scaleColorAlpha(mixNRGBA(selectedText, theme.ActiveBg, 0.16), alpha*selectedT)
+			accent = kit.Fade(kit.Mix(selectedText, theme.ActiveBg, 0.16), alpha*selectedT)
 		}
 
-		return fixedHeight(gtx, rowH, func(gtx layout.Context) layout.Dimensions {
+		return kit.FixedHeight(gtx, rowH, func(gtx layout.Context) layout.Dimensions {
 			m := op.Record(gtx.Ops)
-			dims := fillBgExact(gtx, bg, func(gtx layout.Context) layout.Dimensions {
+			dims := kit.Fill(gtx, bg, func(gtx layout.Context) layout.Dimensions {
 				return layout.Inset{Left: unit.Dp(7), Right: unit.Dp(6), Top: unit.Dp(4), Bottom: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					lbl := material.Body2(th, drive)
 					lbl.Font.Typeface = ui.mainTypeface()
@@ -3383,7 +3364,7 @@ func (ui *UI) layoutFilePaneDriveMenuItem(th *material.Theme, gtx layout.Context
 					lbl.Color = fg
 					lbl.MaxLines = 1
 					lbl.Truncator = "…"
-					return layoutVCenteredLabel(gtx, lbl)
+					return kit.CenteredLabel(gtx, lbl)
 				})
 			})
 			call := m.Stop()
@@ -3418,7 +3399,7 @@ func (ui *UI) layoutFilePaneFavoriteMenu(th *material.Theme, gtx layout.Context,
 	items := ui.paneFavoriteItems(pane)
 	pane.ensureFavoriteOptionClicks(len(items))
 	pane.ensureFavoriteRemoveClicks(len(items))
-	alpha, slideY, animating := popupOpenProgress(gtx.Now, pane.favoriteMenuOpenedAt)
+	alpha, slideY, animating := kit.Opening(gtx.Now, pane.favoriteMenuOpenedAt)
 	if animating {
 		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(16 * time.Millisecond)})
 	}
@@ -3636,12 +3617,12 @@ func (ui *UI) layoutFilePaneFavoriteOrderMenu(th *material.Theme, gtx layout.Con
 	childGTX := gtx
 	childGTX.Constraints = layout.Exact(size)
 	offset := op.Offset(anchor).Push(gtx.Ops)
-	dims := fixedWidth(childGTX, size.X, func(gtx layout.Context) layout.Dimensions {
-		return fillRoundedClipBox(
+	dims := kit.FixedWidth(childGTX, size.X, func(gtx layout.Context) layout.Dimensions {
+		return kit.FillRoundedClip(
 			gtx,
 			gtx.Dp(unit.Dp(filePaneOverlayCornerDp)),
-			scaleColorAlpha(theme.Bg, alpha),
-			scaleColorAlpha(theme.Border, alpha),
+			kit.Fade(theme.Bg, alpha),
+			kit.Fade(theme.Border, alpha),
 			func(gtx layout.Context) layout.Dimensions {
 				children := make([]layout.FlexChild, 0, len(items))
 				y := anchor.Y
@@ -3969,7 +3950,7 @@ func (ui *UI) favoriteMenuLabelMetrics(th *material.Theme, gtx layout.Context, i
 		lbl.Font.Weight = font.Medium
 	}
 	lbl.MaxLines = 1
-	fullWidth = measureLabelUnconstrained(gtx, lbl).Size.X
+	fullWidth = kit.MeasureLabel(gtx, lbl).Size.X
 
 	textWidth := ui.filePaneFavoriteMenuTextWidth(gtx, item)
 	if textWidth <= 0 {
@@ -3982,7 +3963,7 @@ func (ui *UI) favoriteMenuLabelMetrics(th *material.Theme, gtx layout.Context, i
 	trimLbl := lbl
 	trimLbl.Truncator = "\u200b"
 	trimLbl.Text = trimLeftLabelToFit(trimGtx, trimLbl, item.label)
-	trimmedWidth = measureLabelUnconstrained(gtx, trimLbl).Size.X
+	trimmedWidth = kit.MeasureLabel(gtx, trimLbl).Size.X
 	if trimmedWidth <= 0 {
 		trimmedWidth = fullWidth
 	}
@@ -3991,7 +3972,7 @@ func (ui *UI) favoriteMenuLabelMetrics(th *material.Theme, gtx layout.Context, i
 	if len(trimmedRunes) >= 2 && trimmedRunes[0] == '.' && trimmedRunes[1] == '.' {
 		ellipsisLbl := lbl
 		ellipsisLbl.Text = ".."
-		ellipsisWidth = measureLabelUnconstrained(gtx, ellipsisLbl).Size.X
+		ellipsisWidth = kit.MeasureLabel(gtx, ellipsisLbl).Size.X
 		suffixLen := len(trimmedRunes) - 2
 		fullRunes := []rune(item.label)
 		if suffixLen > 0 && suffixLen <= len(fullRunes) {
@@ -4001,7 +3982,7 @@ func (ui *UI) favoriteMenuLabelMetrics(th *material.Theme, gtx layout.Context, i
 	if suffixStart > 0 {
 		prefixLbl := lbl
 		prefixLbl.Text = string([]rune(item.label)[:suffixStart])
-		hiddenPrefixWidth = measureLabelUnconstrained(gtx, prefixLbl).Size.X
+		hiddenPrefixWidth = kit.MeasureLabel(gtx, prefixLbl).Size.X
 	}
 	return fullWidth, trimmedWidth, hiddenPrefixWidth, ellipsisWidth
 }
@@ -4023,7 +4004,7 @@ func (ui *UI) filePaneFavoriteMenuItemOffsetY(gtx layout.Context, items []fileFa
 	return y
 }
 
-func filePaneFavoriteMenuItemStyle(theme filePanePopupTheme, item fileFavoriteItem, hoverFill, alpha float32) (bg, fg color.NRGBA, weight font.Weight, hoverT float32) {
+func filePaneFavoriteMenuItemStyle(theme kit.PopupColors, item fileFavoriteItem, hoverFill, alpha float32) (bg, fg color.NRGBA, weight font.Weight, hoverT float32) {
 	bg = color.NRGBA{}
 	baseFg := theme.Text
 	weight = font.Normal
@@ -4031,27 +4012,27 @@ func filePaneFavoriteMenuItemStyle(theme filePanePopupTheme, item fileFavoriteIt
 		baseFg = theme.DisabledText
 	}
 	if item.addCurrent {
-		baseFg = mixNRGBA(theme.Text, theme.HoverText, 0.28)
+		baseFg = kit.Mix(theme.Text, theme.HoverText, 0.28)
 		weight = font.Medium
 	}
-	fg = scaleColorAlpha(baseFg, alpha)
+	fg = kit.Fade(baseFg, alpha)
 	hoverT = smoothstep01(clamp01(hoverFill))
 	if item.active {
-		bg = scaleColorAlpha(mixNRGBA(theme.Bg, theme.ActiveBg, 0.68), alpha)
-		fg = scaleColorAlpha(theme.ActiveText, alpha)
+		bg = kit.Fade(kit.Mix(theme.Bg, theme.ActiveBg, 0.68), alpha)
+		fg = kit.Fade(theme.ActiveText, alpha)
 		weight = font.Medium
 	}
 	if hoverT > 0 && !item.disabled {
 		if item.active {
-			hoverBg := mixNRGBA(theme.ActiveBg, theme.HoverBg, 0.22)
-			hoverBg = mixNRGBA(hoverBg, theme.HoverText, 0.05*hoverT)
-			bg = scaleColorAlpha(hoverBg, alpha)
-			fg = scaleColorAlpha(bestContrastColor(hoverBg, theme.ActiveText, theme.HoverText, theme.Text), alpha)
+			hoverBg := kit.Mix(theme.ActiveBg, theme.HoverBg, 0.22)
+			hoverBg = kit.Mix(hoverBg, theme.HoverText, 0.05*hoverT)
+			bg = kit.Fade(hoverBg, alpha)
+			fg = kit.Fade(bestContrastColor(hoverBg, theme.ActiveText, theme.HoverText, theme.Text), alpha)
 		} else {
-			hoverBg := mixNRGBA(theme.ActiveBg, theme.HoverBg, 0.18)
-			hoverBg = mixNRGBA(hoverBg, theme.HoverText, 0.06*hoverT)
-			bg = scaleColorAlpha(hoverBg, alpha)
-			fg = scaleColorAlpha(bestContrastColor(hoverBg, theme.HoverText, theme.ActiveText, baseFg), alpha)
+			hoverBg := kit.Mix(theme.ActiveBg, theme.HoverBg, 0.18)
+			hoverBg = kit.Mix(hoverBg, theme.HoverText, 0.06*hoverT)
+			bg = kit.Fade(hoverBg, alpha)
+			fg = kit.Fade(bestContrastColor(hoverBg, theme.HoverText, theme.ActiveText, baseFg), alpha)
 			weight = font.Medium
 		}
 	}
@@ -4070,7 +4051,7 @@ func (ui *UI) favoriteMenuRevealWidth(th *material.Theme, gtx layout.Context, it
 	return width
 }
 
-func (ui *UI) layoutFilePaneFavoriteMenuItemContent(th *material.Theme, gtx layout.Context, theme filePanePopupTheme, click *widget.Clickable, removeClick *widget.Clickable, item fileFavoriteItem, fg color.NRGBA, weight font.Weight, alpha float32, fullLabel, interactive bool) layout.Dimensions {
+func (ui *UI) layoutFilePaneFavoriteMenuItemContent(th *material.Theme, gtx layout.Context, theme kit.PopupColors, click *widget.Clickable, removeClick *widget.Clickable, item fileFavoriteItem, fg color.NRGBA, weight font.Weight, alpha float32, fullLabel, interactive bool) layout.Dimensions {
 	label := item.label
 	renderText := func(gtx layout.Context) layout.Dimensions {
 		lbl := material.Body2(th, label)
@@ -4084,7 +4065,7 @@ func (ui *UI) layoutFilePaneFavoriteMenuItemContent(th *material.Theme, gtx layo
 			lbl.Truncator = "\u200b"
 			lbl.Text = trimLeftLabelToFit(gtx, lbl, label)
 		}
-		return layoutVCenteredLabel(gtx, lbl)
+		return kit.CenteredLabel(gtx, lbl)
 	}
 	renderLabel := func(gtx layout.Context) layout.Dimensions {
 		if item.remoteKey == "" {
@@ -4139,14 +4120,14 @@ func (ui *UI) layoutFilePaneFavoriteReveal(th *material.Theme, gtx layout.Contex
 		return image.Rectangle{}
 	}
 	theme := ui.filePanePopupTheme()
-	hoverFill, _ := pane.favoriteMenuHoverAnim.hoverFill(gtx.Now, filePaneFavoriteMenuItemID(revealItem))
+	hoverFill, _ := pane.favoriteMenuHoverAnim.Hover(gtx.Now, filePaneFavoriteMenuItemID(revealItem))
 	revealAlpha := filePaneFavoriteRevealAlpha(pane, gtx.Now, revealItem)
 	if revealAlpha <= 0 {
 		return image.Rectangle{}
 	}
 	bg, fg, weight, hoverT := filePaneFavoriteMenuItemStyle(theme, revealItem, hoverFill, alpha*revealAlpha)
-	bg = scaleColorAlpha(bg, 0.92)
-	border := scaleColorAlpha(mixNRGBA(theme.Border, fg, 0.26+hoverT*0.18), alpha*revealAlpha*0.88)
+	bg = kit.Fade(bg, 0.92)
+	border := kit.Fade(kit.Mix(theme.Border, fg, 0.26+hoverT*0.18), alpha*revealAlpha*0.88)
 	radius := gtx.Dp(unit.Dp(filePaneOverlayCornerDp))
 	var removeClick *widget.Clickable
 	if revealItem.removable && revealIndex >= 0 && revealIndex < len(pane.favoriteRemoveClicks) {
@@ -4179,31 +4160,31 @@ func (ui *UI) layoutFilePaneFavoriteMenuCard(th *material.Theme, gtx layout.Cont
 	hoverID := filePaneFavoriteMenuHoveredID(pane, items)
 	if hoverID != pane.favoriteMenuHoverID {
 		pane.favoriteMenuHoverID = hoverID
-		pane.favoriteMenuHoverAnim.setHover(hoverID, gtx.Now)
+		pane.favoriteMenuHoverAnim.SetHover(hoverID, gtx.Now)
 		gtx.Execute(op.InvalidateCmd{})
 	}
 
-	return fixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
+	return kit.FixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
 		return pane.favoriteMenuClick.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return fillRoundedClipBox(
+			return kit.FillRoundedClip(
 				gtx,
 				gtx.Dp(unit.Dp(filePaneOverlayCornerDp)),
-				scaleColorAlpha(theme.Bg, alpha),
-				scaleColorAlpha(theme.Border, alpha),
+				kit.Fade(theme.Bg, alpha),
+				kit.Fade(theme.Border, alpha),
 				func(gtx layout.Context) layout.Dimensions {
 					children := make([]layout.FlexChild, 0, len(items)+3)
 					children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						titleH := ui.filePaneFavoriteMenuTitleHeight(gtx)
-						return fixedHeight(gtx, titleH, func(gtx layout.Context) layout.Dimensions {
+						return kit.FixedHeight(gtx, titleH, func(gtx layout.Context) layout.Dimensions {
 							return layout.Inset{Left: unit.Dp(7), Right: unit.Dp(7), Top: unit.Dp(3), Bottom: unit.Dp(1)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 								lbl := material.Caption(th, "Favorites")
 								lbl.Font.Typeface = ui.interfaceTypeface()
 								lbl.TextSize = ui.scaleInterfaceFontSize(9)
-								lbl.Color = scaleColorAlpha(theme.Title, alpha)
+								lbl.Color = kit.Fade(theme.Title, alpha)
 								lbl.MaxLines = 1
 								lbl.Font.Weight = font.Medium
 								lbl.Truncator = "…"
-								return layoutVCenteredLabel(gtx, lbl)
+								return kit.CenteredLabel(gtx, lbl)
 							})
 						})
 					}))
@@ -4213,13 +4194,13 @@ func (ui *UI) layoutFilePaneFavoriteMenuCard(th *material.Theme, gtx layout.Cont
 						if item.addCurrent && i > 0 {
 							children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 								sepH := ui.filePaneFavoriteMenuSeparatorHeight(gtx)
-								return fixedHeight(gtx, sepH, func(gtx layout.Context) layout.Dimensions {
+								return kit.FixedHeight(gtx, sepH, func(gtx layout.Context) layout.Dimensions {
 									return layout.Inset{Left: unit.Dp(6), Right: unit.Dp(6), Top: unit.Dp(2), Bottom: unit.Dp(2)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 										h := gtx.Dp(unit.Dp(1))
 										if h < 1 {
 											h = 1
 										}
-										return fillBgExact(gtx, scaleColorAlpha(theme.Divider, alpha), func(gtx layout.Context) layout.Dimensions {
+										return kit.Fill(gtx, kit.Fade(theme.Divider, alpha), func(gtx layout.Context) layout.Dimensions {
 											return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, h)}
 										})
 									})
@@ -4227,7 +4208,7 @@ func (ui *UI) layoutFilePaneFavoriteMenuCard(th *material.Theme, gtx layout.Cont
 							}))
 						}
 						children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							hoverFill, animating := pane.favoriteMenuHoverAnim.hoverFill(gtx.Now, filePaneFavoriteMenuItemID(item))
+							hoverFill, animating := pane.favoriteMenuHoverAnim.Hover(gtx.Now, filePaneFavoriteMenuItemID(item))
 							if animating {
 								gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(16 * time.Millisecond)})
 							}
@@ -4242,11 +4223,11 @@ func (ui *UI) layoutFilePaneFavoriteMenuCard(th *material.Theme, gtx layout.Cont
 	})
 }
 
-func (ui *UI) layoutFilePaneFavoriteMenuItem(th *material.Theme, gtx layout.Context, theme filePanePopupTheme, click *widget.Clickable, removeClick *widget.Clickable, item fileFavoriteItem, hoverFill, alpha, _ float32) layout.Dimensions {
+func (ui *UI) layoutFilePaneFavoriteMenuItem(th *material.Theme, gtx layout.Context, theme kit.PopupColors, click *widget.Clickable, removeClick *widget.Clickable, item fileFavoriteItem, hoverFill, alpha, _ float32) layout.Dimensions {
 	rowH := ui.filePaneFavoriteMenuRowHeight(gtx)
 	bg, fg, weight, _ := filePaneFavoriteMenuItemStyle(theme, item, hoverFill, alpha)
-	return fixedHeight(gtx, rowH, func(gtx layout.Context) layout.Dimensions {
-		return fillBgExact(gtx, bg, func(gtx layout.Context) layout.Dimensions {
+	return kit.FixedHeight(gtx, rowH, func(gtx layout.Context) layout.Dimensions {
+		return kit.Fill(gtx, bg, func(gtx layout.Context) layout.Dimensions {
 			return ui.layoutFilePaneFavoriteMenuItemContent(th, gtx, theme, click, removeClick, item, fg, weight, alpha, false, true)
 		})
 	})
@@ -4275,7 +4256,7 @@ func trimLeftLabelToFit(gtx layout.Context, lbl material.LabelStyle, text string
 		return text
 	}
 	lbl.Text = text
-	if measureLabelUnconstrained(gtx, lbl).Size.X <= maxPx {
+	if kit.MeasureLabel(gtx, lbl).Size.X <= maxPx {
 		return text
 	}
 	runes := []rune(text)
@@ -4288,7 +4269,7 @@ func trimLeftLabelToFit(gtx layout.Context, lbl material.LabelStyle, text string
 		mid := (lo + hi) / 2
 		candidate := trimLeftRunes(text, mid)
 		lbl.Text = candidate
-		if measureLabelUnconstrained(gtx, lbl).Size.X <= maxPx {
+		if kit.MeasureLabel(gtx, lbl).Size.X <= maxPx {
 			best = candidate
 			lo = mid + 1
 		} else {
@@ -4298,29 +4279,29 @@ func trimLeftLabelToFit(gtx layout.Context, lbl material.LabelStyle, text string
 	return best
 }
 
-func (ui *UI) layoutFilePaneFavoriteRemoveButtonVisual(gtx layout.Context, theme filePanePopupTheme, alpha float32, hovered bool) layout.Dimensions {
+func (ui *UI) layoutFilePaneFavoriteRemoveButtonVisual(gtx layout.Context, theme kit.PopupColors, alpha float32, hovered bool) layout.Dimensions {
 	bg := color.NRGBA{}
-	iconColor := scaleColorAlpha(bestContrastColor(theme.Bg, theme.Text, theme.HoverText, theme.ActiveText), alpha*0.72)
+	iconColor := kit.Fade(bestContrastColor(theme.Bg, theme.Text, theme.HoverText, theme.ActiveText), alpha*0.72)
 	if hovered {
-		bg = scaleColorAlpha(color.NRGBA{R: 112, G: 40, B: 52, A: 238}, alpha)
-		iconColor = scaleColorAlpha(color.NRGBA{R: 255, G: 150, B: 164, A: 255}, alpha)
+		bg = kit.Fade(kit.Colors().Danger, alpha)
+		iconColor = kit.Fade(kit.Colors().OnDanger, alpha)
 	}
 	buttonW := ui.filePaneFavoriteRemoveButtonWidth(gtx)
-	return fixedWidth(gtx, buttonW, func(gtx layout.Context) layout.Dimensions {
-		return fillBgExact(gtx, bg, func(gtx layout.Context) layout.Dimensions {
+	return kit.FixedWidth(gtx, buttonW, func(gtx layout.Context) layout.Dimensions {
+		return kit.Fill(gtx, bg, func(gtx layout.Context) layout.Dimensions {
 			size := gtx.Dp(ui.scaleInterfaceDp(10))
 			if size < 1 {
 				size = 1
 			}
 			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				drawTabCloseIcon(gtx, size, iconColor)
+				kit.Cross(gtx, size, iconColor)
 				return layout.Dimensions{Size: image.Pt(size, size)}
 			})
 		})
 	})
 }
 
-func (ui *UI) layoutFilePaneFavoriteRemoveButton(_ *material.Theme, gtx layout.Context, theme filePanePopupTheme, c *widget.Clickable, alpha float32) layout.Dimensions {
+func (ui *UI) layoutFilePaneFavoriteRemoveButton(_ *material.Theme, gtx layout.Context, theme kit.PopupColors, c *widget.Clickable, alpha float32) layout.Dimensions {
 	return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		pointer.CursorPointer.Add(gtx.Ops)
 		return ui.layoutFilePaneFavoriteRemoveButtonVisual(gtx, theme, alpha, c.Hovered())
@@ -4414,26 +4395,9 @@ func layoutFilePaneChrome(gtx layout.Context, active bool, accent, shade color.N
 
 func layoutTinyModeButtonState(th *material.Theme, gtx layout.Context, typeface font.Typeface, c *widget.Clickable, label string, active, focused bool) layout.Dimensions {
 	return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		bg := color.NRGBA{R: 18, G: 22, B: 30, A: 255}
-		border := color.NRGBA{R: 255, G: 255, B: 255, A: 22}
-		labelColor := txtColor
-		if active {
-			bg = color.NRGBA{R: 68, G: 92, B: 180, A: 255}
-			border = color.NRGBA{R: 120, G: 150, B: 255, A: 90}
-			labelColor = color.NRGBA{R: 240, G: 246, B: 255, A: 255}
-		} else if c.Hovered() {
-			bg = color.NRGBA{R: 28, G: 34, B: 48, A: 255}
-			border = color.NRGBA{R: 120, G: 150, B: 255, A: 70}
-			labelColor = color.NRGBA{R: 230, G: 236, B: 255, A: 255}
-		}
-		if focused {
-			bg = mixNRGBA(bg, color.NRGBA{R: 42, G: 54, B: 80, A: 255}, 0.6)
-			border = mixNRGBA(border, color.NRGBA{R: 150, G: 180, B: 255, A: 255}, 0.72)
-			border.A = 168
-			labelColor = mixNRGBA(labelColor, color.NRGBA{R: 244, G: 248, B: 255, A: 255}, 0.4)
-		}
+		bg, border, labelColor := kit.Control{Hovered: c.Hovered(), Focused: focused, On: active}.Colors()
 
-		return fillFlatBox(gtx, bg, border, func(gtx layout.Context) layout.Dimensions {
+		return kit.FillFlat(gtx, bg, border, func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Left: unit.Dp(5), Right: unit.Dp(5), Top: unit.Dp(2), Bottom: unit.Dp(2)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				lbl := material.Body2(th, label)
 				lbl.Font.Typeface = typeface
@@ -4441,7 +4405,7 @@ func layoutTinyModeButtonState(th *material.Theme, gtx layout.Context, typeface 
 				lbl.TextSize = scaleThemeFontSize(th, 10)
 				lbl.Color = labelColor
 				lbl.MaxLines = 1
-				return layoutVCenteredLabel(gtx, lbl)
+				return kit.CenteredLabel(gtx, lbl)
 			})
 		})
 	})
@@ -4453,26 +4417,9 @@ func layoutTinyIconModeButton(_ *material.Theme, gtx layout.Context, c *widget.C
 
 func layoutTinyIconModeButtonState(gtx layout.Context, c *widget.Clickable, icon *widget.Icon, active, focused bool) layout.Dimensions {
 	return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		bg := color.NRGBA{R: 18, G: 22, B: 30, A: 255}
-		border := color.NRGBA{R: 255, G: 255, B: 255, A: 22}
-		iconColor := txtColor
-		if active {
-			bg = color.NRGBA{R: 68, G: 92, B: 180, A: 255}
-			border = color.NRGBA{R: 120, G: 150, B: 255, A: 90}
-			iconColor = color.NRGBA{R: 240, G: 246, B: 255, A: 255}
-		} else if c.Hovered() {
-			bg = color.NRGBA{R: 40, G: 54, B: 82, A: 255}
-			border = color.NRGBA{R: 120, G: 150, B: 255, A: 130}
-			iconColor = color.NRGBA{R: 235, G: 242, B: 255, A: 255}
-		}
-		if focused {
-			bg = mixNRGBA(bg, color.NRGBA{R: 42, G: 54, B: 80, A: 255}, 0.6)
-			border = mixNRGBA(border, color.NRGBA{R: 150, G: 180, B: 255, A: 255}, 0.72)
-			border.A = 168
-			iconColor = mixNRGBA(iconColor, color.NRGBA{R: 244, G: 248, B: 255, A: 255}, 0.4)
-		}
+		bg, border, iconColor := kit.Control{Hovered: c.Hovered(), Focused: focused, On: active}.Colors()
 
-		return fillFlatBox(gtx, bg, border, func(gtx layout.Context) layout.Dimensions {
+		return kit.FillFlat(gtx, bg, border, func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Left: unit.Dp(4), Right: unit.Dp(4), Top: unit.Dp(2), Bottom: unit.Dp(2)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				size := gtx.Dp(unit.Dp(12))
 				if size < 1 {

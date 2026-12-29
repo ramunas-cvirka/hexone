@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"hexone/filesys"
 	"hexone/fm"
+	"hexone/shells"
+	"hexone/ui/kit"
 	"hexone/ui/platform"
 	"hexone/ui/widget/table"
 	"image"
@@ -101,7 +103,7 @@ func (m *filePaneModel) Cell(r, c int) (string, table.CellStyle) {
 
 	switch entry.Kind {
 	case filesys.EntryBroken:
-		st.Color = color.NRGBA{R: 255, G: 120, B: 120, A: 255}
+		st.Color = kit.Colors().Error
 	}
 	if c == 0 {
 		switch entry.Kind {
@@ -171,7 +173,7 @@ func (m *filePaneModel) paneTextColor() color.NRGBA {
 	if m != nil && m.baseTextColor.A != 0 {
 		return m.baseTextColor
 	}
-	return txtColor
+	return kit.Colors().Text
 }
 
 func filePaneFontWeight(raw string, fallback font.Weight) font.Weight {
@@ -260,9 +262,9 @@ func (m *filePaneModel) LeadingIcon(r, c int) (table.LeadingIcon, bool) {
 	}
 	entry := m.entries[r]
 	if entry.IsSymlink {
-		linkColor := color.NRGBA{R: 120, G: 202, B: 214, A: 255}
+		linkColor := kit.Colors().Hue.Cyan
 		if entry.Kind == filesys.EntryBroken {
-			linkColor = color.NRGBA{R: 220, G: 85, B: 85, A: 255}
+			linkColor = kit.Colors().Hue.Red
 		}
 		return table.LeadingIcon{
 			Kind:  table.IconLink,
@@ -273,10 +275,10 @@ func (m *filePaneModel) LeadingIcon(r, c int) (table.LeadingIcon, bool) {
 	case filesys.EntryParent:
 		return table.LeadingIcon{
 			Kind:  table.IconParent,
-			Color: color.NRGBA{R: 214, G: 186, B: 96, A: 255},
+			Color: kit.Colors().Hue.Amber,
 		}, true
 	case filesys.EntryDir:
-		baseColor := color.NRGBA{R: 205, G: 176, B: 88, A: 255}
+		baseColor := kit.Colors().Hue.Amber
 		if visual := m.filenameVisual(r); visual.iconKey != "" {
 			return table.LeadingIcon{
 				Kind:   table.IconFolder,
@@ -291,7 +293,7 @@ func (m *filePaneModel) LeadingIcon(r, c int) (table.LeadingIcon, bool) {
 	case filesys.EntryBroken:
 		return table.LeadingIcon{
 			Kind:  table.IconBroken,
-			Color: color.NRGBA{R: 220, G: 85, B: 85, A: 255},
+			Color: kit.Colors().Hue.Red,
 		}, true
 	default:
 		baseColor := m.fileIconColor(entry.Name)
@@ -317,12 +319,12 @@ func (m *filePaneModel) filePaneEntryNameCell(entry filesys.Entry, st table.Cell
 	name := entry.DisplayName
 	if entry.IsSymlink && strings.TrimSpace(entry.LinkTarget) != "" {
 		st.Suffix = " -> " + entry.LinkTarget
-		st.SuffixColor = color.NRGBA{R: 132, G: 146, B: 156, A: 255}
+		st.SuffixColor = kit.Colors().TextHint
 		st.SuffixWeight = font.Normal
 		st.SuffixWeightSet = true
 		st.SuffixPreserveColor = true
 		if entry.Kind == filesys.EntryBroken {
-			st.SuffixColor = color.NRGBA{R: 224, G: 88, B: 88, A: 255}
+			st.SuffixColor = kit.Colors().Hue.Red
 		}
 		if widthPx > 0 {
 			suffixW := m.approxCharPx() * utf8.RuneCountInString(st.Suffix)
@@ -382,7 +384,7 @@ type filePaneState struct {
 	sortMenuOpen              bool
 	sortMenuOpenedAt          time.Time
 	sortMenuHoverID           string
-	sortMenuHoverAnim         segmentedAnimState
+	sortMenuHoverAnim         kit.Anim
 	sortMenuRect              image.Rectangle
 	sortControlWidth          int
 	sortControlRightInset     int
@@ -398,7 +400,7 @@ type filePaneState struct {
 	favoriteControlRightInset int
 	favoriteMenuOpenedAt      time.Time
 	favoriteMenuHoverID       string
-	favoriteMenuHoverAnim     segmentedAnimState
+	favoriteMenuHoverAnim     kit.Anim
 	favoriteHoverKey          string
 	favoriteHoverAt           time.Time
 	favoriteRevealKey         string
@@ -422,7 +424,7 @@ type filePaneState struct {
 	ctxMenuPath               []string
 	ctxMenuOpenedAt           time.Time
 	ctxMenuHoverID            string
-	ctxMenuHoverAnim          segmentedAnimState
+	ctxMenuHoverAnim          kit.Anim
 	ctxMenuClipboardFileCount int
 	drivePointerTag           uiEventTag
 	driveMenuPointerTag       uiEventTag
@@ -433,7 +435,7 @@ type filePaneState struct {
 	driveMenuOpenedAt         time.Time
 	driveMenuSelected         int
 	driveMenuHoverID          string
-	driveMenuHoverAnim        segmentedAnimState
+	driveMenuHoverAnim        kit.Anim
 	sortKey                   fileSortKey
 	sortDesc                  bool
 	dirsFirst                 bool
@@ -1196,7 +1198,7 @@ func (p *filePaneState) closeContextMenu() {
 	p.ctxMenuPath = nil
 	p.ctxMenuOpenedAt = time.Time{}
 	p.ctxMenuHoverID = ""
-	p.ctxMenuHoverAnim = segmentedAnimState{}
+	p.ctxMenuHoverAnim = kit.Anim{}
 	p.ctxMenuClipboardFileCount = 0
 	if p.table != nil {
 		p.table.ResetPointerState()
@@ -1215,7 +1217,7 @@ func (p *filePaneState) closeFavoriteMenu() {
 	p.favoriteMenuRect = image.Rectangle{}
 	p.favoriteMenuOpenedAt = time.Time{}
 	p.favoriteMenuHoverID = ""
-	p.favoriteMenuHoverAnim = segmentedAnimState{}
+	p.favoriteMenuHoverAnim = kit.Anim{}
 	p.favoriteHoverKey = ""
 	p.favoriteHoverAt = time.Time{}
 	p.favoriteRevealKey = ""
@@ -1233,7 +1235,7 @@ func (p *filePaneState) openFavoriteMenu(now time.Time) {
 	p.favoriteMenuRect = image.Rectangle{}
 	p.favoriteMenuOpenedAt = now
 	p.favoriteMenuHoverID = ""
-	p.favoriteMenuHoverAnim = segmentedAnimState{}
+	p.favoriteMenuHoverAnim = kit.Anim{}
 	p.favoriteHoverKey = ""
 	p.favoriteHoverAt = time.Time{}
 	p.favoriteRevealKey = ""
@@ -1274,7 +1276,7 @@ func (p *filePaneState) closeSortMenu() {
 	p.sortMenuOpen = false
 	p.sortMenuOpenedAt = time.Time{}
 	p.sortMenuHoverID = ""
-	p.sortMenuHoverAnim = segmentedAnimState{}
+	p.sortMenuHoverAnim = kit.Anim{}
 	p.sortMenuRect = image.Rectangle{}
 }
 
@@ -1285,7 +1287,7 @@ func (p *filePaneState) openSortMenu(now time.Time) {
 	p.sortMenuOpen = true
 	p.sortMenuOpenedAt = now
 	p.sortMenuHoverID = ""
-	p.sortMenuHoverAnim = segmentedAnimState{}
+	p.sortMenuHoverAnim = kit.Anim{}
 	p.sortMenuRect = image.Rectangle{}
 }
 
@@ -1311,7 +1313,7 @@ func (p *filePaneState) openContextMenu(row int, pos image.Point, now time.Time)
 	p.ctxMenuPath = nil
 	p.ctxMenuOpenedAt = now
 	p.ctxMenuHoverID = ""
-	p.ctxMenuHoverAnim = segmentedAnimState{}
+	p.ctxMenuHoverAnim = kit.Anim{}
 	p.ctxMenuClipboardFileCount = 0
 	if p.table != nil {
 		p.table.ResetPointerState()
@@ -1331,7 +1333,7 @@ func (p *filePaneState) openDriveMenu(now time.Time) {
 	p.driveMenuOpenedAt = now
 	p.driveMenuSelected = -1
 	p.driveMenuHoverID = ""
-	p.driveMenuHoverAnim = segmentedAnimState{}
+	p.driveMenuHoverAnim = kit.Anim{}
 }
 
 func driveMenuDefaultSelection(p *filePaneState, drives []string) int {
@@ -2413,7 +2415,7 @@ func (ui *UI) navigatePaneFavorite(idx int, target string) bool {
 
 		setup, found := findSSHSetupForRemoteFavorite(ui.fmCfg, remoteLoc)
 		if !found {
-			target := terminalSSHTarget{
+			target := shells.SSHTarget{
 				User:    remoteLoc.User,
 				Host:    remoteLoc.Host,
 				Port:    remoteLoc.Port,
@@ -3003,19 +3005,19 @@ func (m *filePaneModel) fileIconColor(name string) color.NRGBA {
 	ext := fileExtension(name)
 	switch ext {
 	case "go", "js", "ts", "tsx", "jsx", "py", "rb", "rs", "c", "cc", "cpp", "h", "hpp", "java", "cs", "swift", "kt", "php", "lua", "sh", "zsh", "bash":
-		return color.NRGBA{R: 92, G: 168, B: 255, A: 255}
+		return kit.Colors().Hue.Blue
 	case "md", "txt", "rtf", "doc", "docx", "pdf":
-		return color.NRGBA{R: 130, G: 210, B: 170, A: 255}
+		return kit.Colors().Hue.Green
 	case "png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "tif", "tiff", "ico":
-		return color.NRGBA{R: 92, G: 210, B: 190, A: 255}
+		return kit.Colors().Hue.Teal
 	case "mp3", "wav", "flac", "aac", "ogg", "m4a", "mp4", "mkv", "mov", "avi", "webm":
-		return color.NRGBA{R: 190, G: 138, B: 255, A: 255}
+		return kit.Colors().Hue.Violet
 	case "zip", "tar", "gz", "tgz", "bz2", "xz", "7z", "rar":
-		return color.NRGBA{R: 220, G: 176, B: 96, A: 255}
+		return kit.Colors().Hue.Amber
 	case "exe", "dll", "app", "msi", "bat", "cmd", "com":
-		return color.NRGBA{R: 235, G: 150, B: 92, A: 255}
+		return kit.Colors().Hue.Orange
 	default:
-		return color.NRGBA{R: 170, G: 176, B: 190, A: 255}
+		return kit.Colors().Hue.Grey
 	}
 }
 

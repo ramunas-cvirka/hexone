@@ -5,6 +5,7 @@ package ui
 
 import (
 	"hexone/fm"
+	"hexone/ui/kit"
 	"testing"
 )
 
@@ -35,7 +36,7 @@ func TestFileViewerThemeUsesHexSectionTextOverrides(t *testing.T) {
 
 	theme := (&UI{fmCfg: cfg}).fileViewerTheme()
 
-	if got := contrastScore(theme.PanelBg, theme.HexSelection); got < 1.45 {
+	if got := kit.Contrast(theme.PanelBg, theme.HexSelection); got < 1.45 {
 		t.Fatalf("HexSelection contrast=%0.2f want >= 1.45", got)
 	}
 	if theme.HexSelection == theme.Selection {
@@ -60,7 +61,7 @@ func TestFileViewerHexSeparatorContrastsWithDarkAndLightThemes(t *testing.T) {
 		cfg := fm.DefaultConfig()
 		cfg.Viewer.Background = background
 		theme := (&UI{fmCfg: cfg}).fileViewerTheme()
-		if got := contrastScore(theme.PanelBg, theme.Separator); got < 2.0 {
+		if got := kit.Contrast(theme.PanelBg, theme.Separator); got < 2.0 {
 			t.Fatalf("background %s separator contrast=%0.2f want >= 2.0", background, got)
 		}
 		if theme.Separator.A < 128 {
@@ -80,7 +81,7 @@ func TestFileViewerModifiedByteColorContrastsWithDarkAndLightThemes(t *testing.T
 		cfg := fm.DefaultConfig()
 		cfg.Viewer.Background = tc.background
 		theme := (&UI{fmCfg: cfg}).fileViewerTheme()
-		if got := contrastScore(theme.PanelBg, theme.ModifiedText); got < 2.0 {
+		if got := kit.Contrast(theme.PanelBg, theme.ModifiedText); got < 2.0 {
 			t.Fatalf("background %s modified-byte contrast=%0.2f want >= 2.0", tc.background, got)
 		}
 		if theme.ModifiedText == theme.HexText || theme.ModifiedText == theme.ASCIIText {
@@ -129,19 +130,19 @@ func TestFileViewerSelectionContrastIsStrongerThanBefore(t *testing.T) {
 		cfg := fm.DefaultConfig()
 		cfg.Viewer.Background = background
 		theme := (&UI{fmCfg: cfg}).fileViewerTheme()
-		selection := compositeNRGBAOverOpaque(theme.PanelBg, theme.Selection)
-		strong := compositeNRGBAOverOpaque(theme.PanelBg, theme.StrongSelection)
+		selection := kit.Over(theme.PanelBg, theme.Selection)
+		strong := kit.Over(theme.PanelBg, theme.StrongSelection)
 
-		if got := contrastScore(theme.PanelBg, selection); got < 2.15 {
+		if got := kit.Contrast(theme.PanelBg, selection); got < 2.15 {
 			t.Fatalf("background %s rendered selection contrast=%0.2f want >= 2.15", background, got)
 		}
-		if got := contrastScore(selection, theme.Text); got < 3.9 {
+		if got := kit.Contrast(selection, theme.Text); got < 3.9 {
 			t.Fatalf("background %s selected text contrast=%0.2f want >= 3.90", background, got)
 		}
-		if got := contrastScore(theme.PanelBg, strong); got < 2.9 {
+		if got := kit.Contrast(theme.PanelBg, strong); got < 2.9 {
 			t.Fatalf("background %s rendered strong-selection contrast=%0.2f want >= 2.90", background, got)
 		}
-		if got := contrastScore(strong, theme.Text); got < 2.9 {
+		if got := kit.Contrast(strong, theme.Text); got < 2.9 {
 			t.Fatalf("background %s strong selected text contrast=%0.2f want >= 2.90", background, got)
 		}
 	}

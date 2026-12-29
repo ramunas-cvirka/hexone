@@ -8,6 +8,7 @@ package ui
 import (
 	"context"
 	"fmt"
+	"hexone/ui/highlight"
 	"image"
 	"image/color"
 	"image/png"
@@ -139,9 +140,9 @@ func TestHeadlessViewerEditModes(t *testing.T) {
 	shoot("viewer-header-command-action-hover.png", frame(drawTabs))
 	router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: f32.Pt(600, 120)})
 	frame(drawTabs)
-	tabState.setHistoryOpen(true, time.Now())
+	tabState.setHistoryOpen(true)
 	shoot("viewer-header-command-history.png", frame(drawTabs))
-	tabState.setHistoryOpen(false, time.Now())
+	tabState.setHistoryOpen(false)
 
 	modalUI := NewUI(fm.DefaultConfig())
 	modalState := &fileViewerState{
@@ -174,7 +175,7 @@ func TestHeadlessViewerEditModes(t *testing.T) {
 		editBaselineText: source.String(),
 	}
 	textState.stream.SetContent(source.String())
-	textState.stream.setSyntax(viewerBuildSyntaxDocument(context.Background(), textState.path, source.String()))
+	textState.stream.syntax = highlight.Build(context.Background(), textState.path, source.String())
 	textUI.fileViewer = textState
 	textReadImage := frame(func(gtx layout.Context) {
 		textUI.layoutStreamOutputView(th, gtx, textState)
@@ -204,7 +205,7 @@ func TestHeadlessViewerEditModes(t *testing.T) {
 	if !textUI.replaceFileViewerVirtualText(textState, typedAt, typedAt+1, "X", time.Now()) {
 		t.Fatal("headless syntax typing edit was not applied")
 	}
-	if !textState.editSyntax.ready() {
+	if !textState.editSyntax.Ready() {
 		t.Fatal("syntax highlighting disappeared after typing")
 	}
 	typingImage := frame(func(gtx layout.Context) {

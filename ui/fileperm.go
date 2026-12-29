@@ -7,8 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"hexone/filesys"
-	"image"
-	"image/color"
+	"hexone/ui/kit"
 	"os"
 	"path"
 	"path/filepath"
@@ -21,8 +20,6 @@ import (
 	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op"
-	"gioui.org/op/clip"
-	"gioui.org/op/paint"
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
@@ -58,7 +55,7 @@ type filePermState struct {
 	lastErr string
 	doneCh  chan error
 
-	actionsAnim segmentedAnimState
+	actionsAnim kit.Anim
 }
 
 func (ui *UI) startFilePermDialog(idx, row int, now time.Time) bool {
@@ -261,7 +258,7 @@ func (ui *UI) layoutFilePermDialog(th *material.Theme, gtx layout.Context) layou
 			st.onPermEditChanged()
 		case widget.SubmitEvent:
 			if !st.running {
-				st.actionsAnim.setPulse("confirm", gtx.Now)
+				st.actionsAnim.SetPulse("confirm", gtx.Now)
 				ui.submitFilePermDialog(gtx.Now)
 			}
 		}
@@ -284,7 +281,7 @@ func (ui *UI) layoutFilePermDialog(th *material.Theme, gtx layout.Context) layou
 				}
 			case key.NameEnter, key.NameReturn:
 				if !st.running {
-					st.actionsAnim.setPulse("confirm", gtx.Now)
+					st.actionsAnim.SetPulse("confirm", gtx.Now)
 					ui.submitFilePermDialog(gtx.Now)
 				}
 			}
@@ -300,7 +297,7 @@ func (ui *UI) layoutFilePermDialog(th *material.Theme, gtx layout.Context) layou
 		return layout.Dimensions{}
 	}
 	if st.confirmClick.Clicked(gtx) && !st.running {
-		st.actionsAnim.setPulse("confirm", gtx.Now)
+		st.actionsAnim.SetPulse("confirm", gtx.Now)
 		ui.submitFilePermDialog(gtx.Now)
 	}
 	if st.running {
@@ -310,75 +307,12 @@ func (ui *UI) layoutFilePermDialog(th *material.Theme, gtx layout.Context) layou
 	for st.backdropClick.Clicked(gtx) {
 	}
 
-	return st.backdropClick.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		defer clip.Rect(image.Rectangle{Max: gtx.Constraints.Max}).Push(gtx.Ops).Pop()
-		paint.FillShape(gtx.Ops, color.NRGBA{A: 120}, clip.Rect(image.Rectangle{Max: gtx.Constraints.Max}).Op())
-
-		paneRect := ui.filePaneRectForOverlay(gtx, st.pane)
-		width := gtx.Dp(unit.Dp(254))
-		maxWidth := paneRect.Dx() - gtx.Dp(unit.Dp(16))
-		if maxWidth < 216 {
-			maxWidth = 216
-		}
-		if width > maxWidth {
-			width = maxWidth
-		}
-		if width < 216 {
-			width = 216
-		}
-
-		m := op.Record(gtx.Ops)
-		dialog := fixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
-			return fillRoundedBox(
-				gtx,
-				gtx.Dp(unit.Dp(filePaneOverlayCornerDp)),
-				color.NRGBA{R: 20, G: 20, B: 20, A: 252},
-				color.NRGBA{R: 255, G: 255, B: 255, A: 18},
-				func(gtx layout.Context) layout.Dimensions {
-					return layout.UniformInset(unit.Dp(8)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return ui.layoutFilePermDialogBody(th, gtx, st)
-					})
-				},
-			)
-		})
-		call := m.Stop()
-
-		x := paneRect.Min.X + (paneRect.Dx()-dialog.Size.X)/2
-		y := paneRect.Min.Y + (paneRect.Dy()-dialog.Size.Y)/2
-		if x < 0 {
-			x = 0
-		}
-		if y < 0 {
-			y = 0
-		}
-		offset := op.Offset(image.Pt(x, y)).Push(gtx.Ops)
-		call.Add(gtx.Ops)
-		offset.Pop()
-
-		if st.running {
-			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(33 * time.Millisecond)})
-		}
-		return layout.Dimensions{Size: gtx.Constraints.Max, Baseline: dialog.Baseline}
+	return kit.Dialog{Area: ui.filePaneRectForOverlay(gtx, st.pane), Width: 258, MinWidth: 220, Running: st.running}.Layout(gtx, &st.backdropClick, func(gtx layout.Context) layout.Dimensions {
+		return ui.layoutFilePermDialogBody(th, gtx, st)
 	})
 }
 
 func (ui *UI) layoutFilePermDialogBody(th *material.Theme, gtx layout.Context, st *filePermState) layout.Dimensions {
-	hoverActionKey := ""
-	if !st.running && st.cancelClick.Hovered() {
-		hoverActionKey = "cancel"
-	}
-	if !st.running && st.confirmClick.Hovered() {
-		hoverActionKey = "confirm"
-	}
-	st.actionsAnim.setHover(hoverActionKey, gtx.Now)
-	hoverCancel, hoverAnimCancel := st.actionsAnim.hoverFill(gtx.Now, "cancel")
-	hoverConfirm, hoverAnimConfirm := st.actionsAnim.hoverFill(gtx.Now, "confirm")
-	pulseCancel, pulseAnimCancel := st.actionsAnim.pulseFill(gtx.Now, "cancel")
-	pulseConfirm, pulseAnimConfirm := st.actionsAnim.pulseFill(gtx.Now, "confirm")
-	if hoverAnimCancel || hoverAnimConfirm || pulseAnimCancel || pulseAnimConfirm {
-		gtx.Execute(op.InvalidateCmd{})
-	}
-
 	target := st.targetName
 	if target == "" {
 		if st.endpoint.isRemote() {
@@ -387,221 +321,97 @@ func (ui *UI) layoutFilePermDialogBody(th *material.Theme, gtx layout.Context, s
 			target = filepath.Base(st.targetPath)
 		}
 	}
-	targetLabel := material.Body2(th, target)
-	targetLabel.Font.Typeface = ui.interfaceTypeface()
-	targetLabel.TextSize = ui.scaleDialogFontSize(10)
-	targetLabel.Font.Weight = font.Medium
-	targetLabel.Color = txtColor
-	targetLabel.MaxLines = 1
-	targetLabel.Truncator = "…"
-
-	pathLabel := material.Caption(th, st.targetPath)
-	pathLabel.Font.Typeface = ui.interfaceTypeface()
-	pathLabel.TextSize = ui.scaleDialogFontSize(9)
-	pathLabel.Color = hintColor
-	pathLabel.MaxLines = 1
-	pathLabel.Truncator = "…"
-
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
-				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					title := material.Body1(th, "Permissions")
-					title.Font.Typeface = ui.interfaceTypeface()
-					title.Font.Weight = font.Bold
-					title.TextSize = ui.scaleDialogFontSize(12)
-					title.Color = txtColor
-					return title.Layout(gtx)
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return ui.layoutFlatCloseButton(gtx, &st.closeClick, false)
-				}),
-			)
-		}),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(5)}.Layout),
-		layout.Rigid(layoutDialogHorizontalDivider),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(7)}.Layout),
-		layout.Rigid(targetLabel.Layout),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(2)}.Layout),
-		layout.Rigid(pathLabel.Layout),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(4)}.Layout),
+	apply := "Apply"
+	if st.running {
+		apply = "Applying..."
+	}
+	_, valid := parsePermDigits(st.permEdit.Text())
+	colors := kit.Colors()
+	style := ui.dialogStyle(th)
+	name := style.OneLine(target, kit.BodySize, colors.Text)
+	name.Font.Weight = font.Medium
+	return style.Column(gtx, "Permissions", &st.closeClick,
+		style.Actions(&st.actionsAnim,
+			kit.Action{Key: "cancel", Label: "Cancel", Click: &st.cancelClick, Disabled: st.running},
+			kit.Action{Key: "confirm", Label: apply, Click: &st.confirmClick, Disabled: st.running || !valid, Default: true},
+		),
+		layout.Rigid(name.Layout),
+		kit.Gap(kit.SpaceXS),
+		layout.Rigid(style.OneLine(st.targetPath, kit.CaptionSize, colors.TextHint).Layout),
+		kit.Gap(kit.SpaceS),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return ui.layoutPermMatrix(th, gtx, st)
 		}),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(4)}.Layout),
+		kit.Gap(kit.SpaceS),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return ui.layoutPermDigitsEditor(th, gtx, st)
 		}),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(5)}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			if st.lastErr == "" {
-				return layout.Dimensions{}
-			}
-			lbl := material.Caption(th, st.lastErr)
-			lbl.Font.Typeface = ui.interfaceTypeface()
-			lbl.TextSize = ui.scaleDialogFontSize(9)
-			lbl.Color = color.NRGBA{R: 220, G: 140, B: 140, A: 255}
-			lbl.MaxLines = 2
-			return lbl.Layout(gtx)
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			if !st.running {
-				return layout.Dimensions{}
-			}
-			lbl := material.Caption(th, "Applying permissions...")
-			lbl.Font.Typeface = ui.interfaceTypeface()
-			lbl.TextSize = ui.scaleDialogFontSize(9)
-			lbl.Color = hintColor
-			return lbl.Layout(gtx)
-		}),
-		layout.Rigid(layoutDialogHorizontalDivider),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(7)}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				label := "Apply"
-				if st.running {
-					label = "Applying..."
-				}
-				_, valid := parsePermDigits(st.permEdit.Text())
-				return ui.layoutDialogActionPair(
-					th, gtx,
-					&st.cancelClick, "Cancel", hoverCancel, pulseCancel, st.running,
-					&st.confirmClick, label, hoverConfirm, pulseConfirm, st.running || !valid,
-					dialogActionVisualState{},
-					dialogActionVisualState{Default: !st.running && valid},
-				)
-			})
-		}),
+		kit.When(st.lastErr != "", kit.SpaceM, style.Error(st.lastErr).Layout),
 	)
 }
 
 func (ui *UI) layoutPermMatrix(th *material.Theme, gtx layout.Context, st *filePermState) layout.Dimensions {
-	const (
-		rowLabelDp  = unit.Dp(56)
-		colWidthDp  = unit.Dp(46)
-		headerGapDp = unit.Dp(2)
-		rowGapDp    = unit.Dp(4)
-	)
-
-	rowLabel := func(title string) layout.Widget {
-		return func(gtx layout.Context) layout.Dimensions {
-			lbl := material.Caption(th, title)
-			lbl.Font.Typeface = ui.interfaceTypeface()
-			lbl.TextSize = ui.scaleDialogFontSize(10)
-			lbl.Color = color.NRGBA{R: 178, G: 178, B: 178, A: 255}
-			return lbl.Layout(gtx)
+	style := ui.dialogStyle(th)
+	colors := kit.Colors()
+	cell := func(width unit.Dp, content layout.Widget) layout.FlexChild {
+		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return kit.FixedWidth(gtx, gtx.Dp(width), content)
+		})
+	}
+	row := func(name string, column func(i int) layout.Widget) layout.FlexChild {
+		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			children := []layout.FlexChild{cell(60, style.OneLine(name, kit.BodySize, colors.TextMuted).Layout)}
+			for i := range 3 {
+				children = append(children, cell(47, func(gtx layout.Context) layout.Dimensions {
+					return layout.Center.Layout(gtx, column(i))
+				}))
+			}
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx, children...)
+		})
+	}
+	checks := func(first int) func(i int) layout.Widget {
+		return func(i int) layout.Widget {
+			return func(gtx layout.Context) layout.Dimensions {
+				return ui.layoutThemeCheckbox(th, gtx, &st.checks[first+i], "", style.Sp(kit.BodySize))
+			}
 		}
 	}
-	check := func(idx int) layout.Widget {
-		return func(gtx layout.Context) layout.Dimensions {
-			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return ui.layoutThemeCheckbox(th, gtx, &st.checks[idx], "", ui.scaleDialogFontSize(10))
-			})
-		}
-	}
-	colLabel := func(title string) layout.Widget {
-		return func(gtx layout.Context) layout.Dimensions {
-			lbl := material.Caption(th, title)
-			lbl.Font.Typeface = ui.interfaceTypeface()
-			lbl.TextSize = ui.scaleDialogFontSize(10)
-			lbl.Font.Weight = font.Medium
-			lbl.Color = color.NRGBA{R: 196, G: 196, B: 196, A: 255}
-			lbl.MaxLines = 1
-			lbl.Truncator = "…"
-			return layout.Center.Layout(gtx, lbl.Layout)
-		}
-	}
-	colSpacer := func(gtx layout.Context) layout.Dimensions {
-		return layout.Spacer{Width: unit.Dp(1)}.Layout(gtx)
-	}
-	cell := func(w unit.Dp, inner layout.Widget) layout.Widget {
-		return func(gtx layout.Context) layout.Dimensions {
-			return fixedWidth(gtx, gtx.Dp(w), inner)
-		}
-	}
-
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
-				layout.Rigid(cell(rowLabelDp, rowLabel(""))),
-				layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
-				layout.Rigid(cell(colWidthDp, colLabel("Read"))),
-				layout.Rigid(colSpacer),
-				layout.Rigid(cell(colWidthDp, colLabel("Write"))),
-				layout.Rigid(colSpacer),
-				layout.Rigid(cell(colWidthDp, colLabel("Exec"))),
-			)
+		row("", func(i int) layout.Widget {
+			head := style.OneLine([]string{"Read", "Write", "Exec"}[i], kit.BodySize, colors.TextMuted)
+			head.Font.Weight = font.Medium
+			return head.Layout
 		}),
-		layout.Rigid(layout.Spacer{Height: headerGapDp}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
-				layout.Rigid(cell(rowLabelDp, rowLabel("Owner"))),
-				layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
-				layout.Rigid(cell(colWidthDp, check(0))),
-				layout.Rigid(colSpacer),
-				layout.Rigid(cell(colWidthDp, check(1))),
-				layout.Rigid(colSpacer),
-				layout.Rigid(cell(colWidthDp, check(2))),
-			)
-		}),
-		layout.Rigid(layout.Spacer{Height: rowGapDp}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
-				layout.Rigid(cell(rowLabelDp, rowLabel("Group"))),
-				layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
-				layout.Rigid(cell(colWidthDp, check(3))),
-				layout.Rigid(colSpacer),
-				layout.Rigid(cell(colWidthDp, check(4))),
-				layout.Rigid(colSpacer),
-				layout.Rigid(cell(colWidthDp, check(5))),
-			)
-		}),
-		layout.Rigid(layout.Spacer{Height: rowGapDp}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
-				layout.Rigid(cell(rowLabelDp, rowLabel("Other"))),
-				layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
-				layout.Rigid(cell(colWidthDp, check(6))),
-				layout.Rigid(colSpacer),
-				layout.Rigid(cell(colWidthDp, check(7))),
-				layout.Rigid(colSpacer),
-				layout.Rigid(cell(colWidthDp, check(8))),
-			)
-		}),
+		kit.Gap(kit.SpaceXS),
+		row("Owner", checks(0)),
+		kit.Gap(kit.SpaceS),
+		row("Group", checks(3)),
+		kit.Gap(kit.SpaceS),
+		row("Other", checks(6)),
 	)
 }
 
 func (ui *UI) layoutPermDigitsEditor(th *material.Theme, gtx layout.Context, st *filePermState) layout.Dimensions {
-	sym := material.Caption(th, formatPermSymbolicGrouped(st.permMode))
-	sym.Font.Typeface = ui.interfaceTypeface()
-	sym.TextSize = ui.scaleDialogFontSize(9)
-	sym.Color = color.NRGBA{R: 186, G: 202, B: 216, A: 255}
-
-	return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
+	style := ui.dialogStyle(th)
+	colors := kit.Colors()
+	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			lbl := material.Caption(th, "Octal")
-			lbl.Font.Typeface = ui.interfaceTypeface()
-			lbl.TextSize = ui.scaleDialogFontSize(9)
-			lbl.Color = color.NRGBA{R: 178, G: 178, B: 178, A: 255}
-			return fixedWidth(gtx, gtx.Dp(unit.Dp(54)), lbl.Layout)
+			return kit.FixedWidth(gtx, gtx.Dp(60), style.OneLine("Octal", kit.BodySize, colors.TextMuted).Layout)
 		}),
-		layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			ed := material.Editor(th, &st.permEdit, "0755")
 			ed.Font.Typeface = ui.interfaceTypeface()
-			ed.TextSize = ui.scaleDialogFontSize(10)
-			ed.Color = txtColor
-			ed.HintColor = hintColor
-			return fixedWidth(gtx, gtx.Dp(unit.Dp(84)), func(gtx layout.Context) layout.Dimensions {
-				return ui.layoutEditorWithContextMenu(th, gtx, "fileperm-digits", &st.permEdit, !st.running, func(gtx layout.Context) layout.Dimensions {
-					return layoutNeutralEditorBox(gtx, gtx.Focused(&st.permEdit), !st.running, ed.Layout)
+			ed.TextSize = style.Sp(kit.BodySize)
+			ed.Color = colors.Text
+			ed.HintColor = colors.TextHint
+			return kit.FixedWidth(gtx, gtx.Dp(84), func(gtx layout.Context) layout.Dimensions {
+				return ui.layoutEditorWithContextMenu(gtx, "fileperm-digits", &st.permEdit, !st.running, func(gtx layout.Context) layout.Dimensions {
+					return kit.Field(gtx, gtx.Focused(&st.permEdit), !st.running, ed.Layout)
 				})
 			})
 		}),
-		layout.Rigid(layout.Spacer{Width: unit.Dp(6)}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return sym.Layout(gtx)
-		}),
+		layout.Rigid(layout.Spacer{Width: kit.SpaceM}.Layout),
+		layout.Rigid(style.OneLine(formatPermSymbolicGrouped(st.permMode), kit.CaptionSize, colors.Info).Layout),
 	)
 }
 

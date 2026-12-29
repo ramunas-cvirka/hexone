@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"hexone/filesys"
 	"hexone/fm"
+	"hexone/shells"
 	"io"
 	"net"
 	"testing"
@@ -468,7 +469,7 @@ func TestNavigateRemoteFavoriteConnectsThroughOpenSSHWithoutSavedSetup(t *testin
 	pane := newFilePaneState(t.TempDir(), cfg)
 	ui := &UI{fmCfg: cfg, filePanes: []*filePaneState{pane}}
 	client := new(sftp.Client)
-	resolveOpenSSHConnectionSpecFunc = func(target terminalSSHTarget) (sshConnectionSpec, error) {
+	resolveOpenSSHConnectionSpecFunc = func(target shells.SSHTarget) (sshConnectionSpec, error) {
 		if target.Host != "production" || target.User != "deploy" || target.Port != 2222 {
 			t.Fatalf("favorite target=%+v", target)
 		}

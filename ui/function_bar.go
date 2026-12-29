@@ -4,6 +4,7 @@
 package ui
 
 import (
+	"hexone/ui/kit"
 	"image"
 	"image/color"
 	"runtime"
@@ -117,7 +118,7 @@ func (ui *UI) closeFunctionBarToolsMenu() {
 	ui.functionBarToolsRect = image.Rectangle{}
 	ui.functionBarToolsOpenedAt = time.Time{}
 	ui.functionBarToolsHoverID = ""
-	ui.functionBarToolsHoverAnim = segmentedAnimState{}
+	ui.functionBarToolsHoverAnim = kit.Anim{}
 	ui.functionBarToolsSelected = -1
 }
 
@@ -129,7 +130,7 @@ func (ui *UI) closeCustomCommandMenu() {
 	ui.customCommandMenuRect = image.Rectangle{}
 	ui.customCommandMenuOpenedAt = time.Time{}
 	ui.customCommandMenuHoverID = ""
-	ui.customCommandMenuHoverAnim = segmentedAnimState{}
+	ui.customCommandMenuHoverAnim = kit.Anim{}
 	ui.customCommandMenuSelected = -1
 }
 
@@ -192,7 +193,7 @@ func (ui *UI) toggleFunctionBarVisibility(now time.Time) bool {
 		ui.functionBarHidden = !ui.functionBarHidden
 	}
 	ui.closeFunctionBarPopups()
-	ui.setToolbarHover("", now)
+	ui.toolbar.SetHover("", now)
 	if !ui.functionBarVisible() && ui.Tabs.Value == "tab0" {
 		if pane := ui.activePane(); pane != nil {
 			pane.setNotice("function bar hidden; press F11 to show it again", now)
@@ -302,7 +303,7 @@ func (ui *UI) performFunctionBarActionContext(gtx layout.Context, action functio
 			ui.customCommandMenuOpen = true
 			ui.customCommandMenuOpenedAt = now
 			ui.customCommandMenuHoverID = ""
-			ui.customCommandMenuHoverAnim = segmentedAnimState{}
+			ui.customCommandMenuHoverAnim = kit.Anim{}
 			ui.customCommandMenuSelected = customCommandMenuDefaultIndex(items)
 		}
 		return true
@@ -312,7 +313,7 @@ func (ui *UI) performFunctionBarActionContext(gtx layout.Context, action functio
 		}
 		ui.closeFunctionBarPopups()
 		if ui.fileViewer != nil {
-			if ui.fileViewer.markdown.detected {
+			if ui.fileViewer.markdown.Detected {
 				if ui.fileViewer.mode != "file" || ui.fileViewer.historyOpen {
 					ui.setFileViewerMode("file", now)
 					return true
@@ -385,7 +386,7 @@ func (ui *UI) performFunctionBarActionContext(gtx layout.Context, action functio
 			ui.functionBarToolsOpen = true
 			ui.functionBarToolsOpenedAt = now
 			ui.functionBarToolsHoverID = ""
-			ui.functionBarToolsHoverAnim = segmentedAnimState{}
+			ui.functionBarToolsHoverAnim = kit.Anim{}
 			ui.functionBarToolsSelected = functionBarDefaultToolIndex(items)
 		}
 		return true
@@ -463,7 +464,7 @@ func (ui *UI) functionBarButtonSpecs() []functionBarButtonSpec {
 func (ui *UI) viewerFunctionBarButtonSpecs() []functionBarButtonSpec {
 	st := ui.fileViewer
 	viewLabel := "Close"
-	if st.markdown.detected && st.editMode {
+	if st.markdown.Detected && st.editMode {
 		viewLabel = "Preview"
 	} else if st.editMode {
 		viewLabel = "View"
@@ -528,7 +529,23 @@ func (ui *UI) functionBarTextSize() unit.Sp {
 }
 
 func functionBarKeyTextColor(labelColor color.NRGBA) color.NRGBA {
-	return color.NRGBA{R: 92, G: 214, B: 255, A: labelColor.A}
+	return kit.WithAlpha(kit.Colors().KeyName, labelColor.A)
+}
+
+// functionBarLabelColor is the colour of an action. One that is not available
+// is faded, but less where that would hide it.
+func functionBarLabelColor(enabled bool, active, hover, pulse float32) color.NRGBA {
+	ink := kit.SegmentText(active, hover, pulse)
+	if enabled {
+		return ink
+	}
+	colors := kit.Colors()
+	bar := kit.Over(colors.Window, colors.Panel)
+	faded := dimColor(ink, 112)
+	for faded.A < 240 && min(kit.Contrast(kit.Over(bar, faded), bar), kit.Contrast(kit.Over(bar, functionBarKeyTextColor(faded)), bar)) < 3 {
+		faded.A += 8
+	}
+	return kit.Mix(faded, ink, hover*0.55+active*0.35)
 }
 
 func (ui *UI) functionBarLabelStyle(th *material.Theme, label string, fg color.NRGBA, weight font.Weight) material.LabelStyle {
@@ -855,23 +872,23 @@ func (ui *UI) layoutFunctionBarHintStrip(th *material.Theme, gtx layout.Context,
 		specs := ui.functionBarButtonSpecs()
 		widths := ui.functionBarWidths(th, gtx, specs)
 		slots := functionBarHintSlots(hints, len(widths))
-		labelColor := color.NRGBA{R: 228, G: 232, B: 240, A: 255}
-		return fixedWidth(gtx, outerW, func(gtx layout.Context) layout.Dimensions {
-			return fillRoundedBox(
+		labelColor := kit.Colors().Text
+		return kit.FixedWidth(gtx, outerW, func(gtx layout.Context) layout.Dimensions {
+			return kit.FillRounded(
 				gtx,
 				barRadius,
-				color.NRGBA{R: 24, G: 24, B: 24, A: 255},
-				color.NRGBA{R: 255, G: 255, B: 255, A: 22},
+				kit.Colors().Panel,
+				kit.Colors().Border,
 				func(gtx layout.Context) layout.Dimensions {
 					return layout.UniformInset(unit.Dp(1)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return fixedHeight(gtx, stripH, func(gtx layout.Context) layout.Dimensions {
-							return fillBgExact(gtx, color.NRGBA{R: 30, G: 34, B: 40, A: 255}, func(gtx layout.Context) layout.Dimensions {
+						return kit.FixedHeight(gtx, stripH, func(gtx layout.Context) layout.Dimensions {
+							return kit.Fill(gtx, kit.Colors().Button, func(gtx layout.Context) layout.Dimensions {
 								children := make([]layout.FlexChild, 0, len(widths))
 								for i := range widths {
 									i := i
 									children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-										return fixedWidth(gtx, widths[i], func(gtx layout.Context) layout.Dimensions {
-											return fillBgExact(gtx, color.NRGBA{}, func(gtx layout.Context) layout.Dimensions {
+										return kit.FixedWidth(gtx, widths[i], func(gtx layout.Context) layout.Dimensions {
+											return kit.Fill(gtx, color.NRGBA{}, func(gtx layout.Context) layout.Dimensions {
 												return ui.layoutFunctionBarSplitLabel(th, gtx, slots[i].shortcut, slots[i].label, labelColor)
 											})
 										})
@@ -1036,7 +1053,7 @@ func (ui *UI) layoutFunctionBarContent(th *material.Theme, gtx layout.Context) l
 			continue
 		}
 		for spec.click.Clicked(gtx) {
-			ui.setToolbarPulse(spec.keyLabel, gtx.Now)
+			ui.toolbar.SetPulse(spec.keyLabel, gtx.Now)
 			if !ui.performFunctionBarActionContext(gtx, spec.action) {
 				continue
 			}
@@ -1053,7 +1070,7 @@ func (ui *UI) layoutFunctionBarContent(th *material.Theme, gtx layout.Context) l
 			hoverIndex = i
 		}
 	}
-	ui.setToolbarHover(hoverKey, gtx.Now)
+	ui.toolbar.SetHover(hoverKey, gtx.Now)
 
 	activeIndex := ui.functionBarActiveIndex(specs)
 	targetIndex := activeIndex
@@ -1095,15 +1112,15 @@ func (ui *UI) layoutFunctionBarContent(th *material.Theme, gtx layout.Context) l
 		if totalW < outerW {
 			totalW = outerW
 		}
-		return fixedWidth(gtx, outerW, func(gtx layout.Context) layout.Dimensions {
-			return fillRoundedBox(
+		return kit.FixedWidth(gtx, outerW, func(gtx layout.Context) layout.Dimensions {
+			return kit.FillRounded(
 				gtx,
 				barRadius,
-				color.NRGBA{R: 24, G: 24, B: 24, A: 255},
-				color.NRGBA{R: 255, G: 255, B: 255, A: 22},
+				kit.Colors().Panel,
+				kit.Colors().Border,
 				func(gtx layout.Context) layout.Dimensions {
 					return layout.UniformInset(unit.Dp(1)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return fixedHeight(gtx, stripH, func(gtx layout.Context) layout.Dimensions {
+						return kit.FixedHeight(gtx, stripH, func(gtx layout.Context) layout.Dimensions {
 							innerR := barRadius
 
 							if sliderAlpha > 0 && len(widths) > 0 {
@@ -1126,7 +1143,7 @@ func (ui *UI) layoutFunctionBarContent(th *material.Theme, gtx layout.Context) l
 								}
 								sliderRect := image.Rect(sliderX, 0, sliderX+sliderW, stripH)
 								innerClip := clip.UniformRRect(image.Rect(0, 0, totalW, stripH), innerR).Push(gtx.Ops)
-								paint.FillShape(gtx.Ops, dimColor(color.NRGBA{R: 56, G: 56, B: 56, A: 255}, uint8(255*clamp01(sliderAlpha))), clip.UniformRRect(sliderRect, innerR).Op(gtx.Ops))
+								paint.FillShape(gtx.Ops, dimColor(kit.Colors().Segment, uint8(255*clamp01(sliderAlpha))), clip.UniformRRect(sliderRect, innerR).Op(gtx.Ops))
 								innerClip.Pop()
 							}
 
@@ -1145,12 +1162,12 @@ func (ui *UI) layoutFunctionBarContent(th *material.Theme, gtx layout.Context) l
 								}
 								cursorX += segW
 
-								hoverFill, hoverAnim := ui.toolbarHoverLevel(gtx.Now, spec.keyLabel)
-								pulseFill, pulseAnim := ui.toolbarPulseLevel(gtx.Now, spec.keyLabel)
+								hoverFill, hoverAnim := ui.toolbar.Hover(gtx.Now, spec.keyLabel)
+								pulseFill, pulseAnim := ui.toolbar.Pulse(gtx.Now, spec.keyLabel)
 								animating = animating || hoverAnim || pulseAnim
 
 								children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-									return fixedWidth(gtx, segW, func(gtx layout.Context) layout.Dimensions {
+									return kit.FixedWidth(gtx, segW, func(gtx layout.Context) layout.Dimensions {
 										return spec.click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 											hoverFill = clamp01(hoverFill)
 											pulseFill = clamp01(pulseFill)
@@ -1160,16 +1177,15 @@ func (ui *UI) layoutFunctionBarContent(th *material.Theme, gtx layout.Context) l
 
 											proximity := clamp01(1-float32Abs(float32(i)-sliderPos)) * clamp01(sliderAlpha)
 											bg := color.NRGBA{}
-											bg = mixNRGBA(bg, color.NRGBA{R: 255, G: 255, B: 255, A: 8}, hoverFill*(1-proximity)*0.45)
-											bg = mixNRGBA(bg, color.NRGBA{R: 255, G: 255, B: 255, A: 16}, pulseFill*0.18)
+											bg = kit.Mix(bg, kit.Colors().RowHover, hoverFill*(1-proximity)*0.45)
+											bg = kit.Mix(bg, kit.Colors().RowHover, pulseFill*0.18)
 
-											fg := slidingStripTextColor(proximity, hoverFill, pulseFill)
+											fg := functionBarLabelColor(spec.enabled, proximity, hoverFill, pulseFill)
 											if !spec.enabled {
 												bg = dimColor(bg, uint8(float32(bg.A)*0.6))
-												fg = mixNRGBA(dimColor(fg, 112), fg, hoverFill*0.55+proximity*0.35)
 											}
 
-											dims := fillBgExact(gtx, bg, func(gtx layout.Context) layout.Dimensions {
+											dims := kit.Fill(gtx, bg, func(gtx layout.Context) layout.Dimensions {
 												return ui.layoutFunctionBarSplitLabel(th, gtx, spec.keyLabel, spec.label, fg)
 											})
 											if spec.enabled {
@@ -1390,14 +1406,14 @@ func (ui *UI) functionBarToolCardWidth(th *material.Theme, gtx layout.Context, i
 		lbl.Font.Weight = font.Medium
 		lbl.TextSize = ui.functionBarTextSize()
 		lbl.MaxLines = 1
-		w := measureLabelUnconstrained(gtx, lbl).Size.X
+		w := kit.MeasureLabel(gtx, lbl).Size.X
 		if item.shortcut != "" {
 			shortcut := material.Caption(th, item.shortcut)
 			shortcut.Font.Typeface = ui.interfaceTypeface()
 			shortcut.Font.Weight = font.Medium
 			shortcut.TextSize = scaleConfigFontSize(ui.fmCfg, 9)
 			shortcut.MaxLines = 1
-			w += gtx.Dp(unit.Dp(18)) + measureLabelUnconstrained(gtx, shortcut).Size.X
+			w += gtx.Dp(unit.Dp(18)) + kit.MeasureLabel(gtx, shortcut).Size.X
 		}
 		if w > maxTextW {
 			maxTextW = w
@@ -1431,7 +1447,7 @@ func (ui *UI) functionBarHoveredToolIndex(items []functionBarToolSpec) int {
 	return -1
 }
 
-func (ui *UI) layoutFunctionBarToolOption(th *material.Theme, gtx layout.Context, theme filePanePopupTheme, click *widget.Clickable, item functionBarToolSpec, selected bool, selectedFill, alpha float32) layout.Dimensions {
+func (ui *UI) layoutFunctionBarToolOption(th *material.Theme, gtx layout.Context, theme kit.PopupColors, click *widget.Clickable, item functionBarToolSpec, selected bool, selectedFill, alpha float32) layout.Dimensions {
 	if click == nil {
 		return layout.Dimensions{}
 	}
@@ -1442,36 +1458,36 @@ func (ui *UI) layoutFunctionBarToolOption(th *material.Theme, gtx layout.Context
 		pointer.CursorPointer.Add(gtx.Ops)
 
 		bg := color.NRGBA{}
-		fg := scaleColorAlpha(theme.Text, alpha)
-		detailColor := scaleColorAlpha(theme.Muted, alpha)
+		fg := kit.Fade(theme.Text, alpha)
+		detailColor := kit.Fade(theme.Muted, alpha)
 		weight := font.Medium
 
 		if item.active {
-			bg = scaleColorAlpha(mixNRGBA(theme.Bg, theme.ActiveBg, 0.58), alpha)
-			fg = scaleColorAlpha(theme.ActiveText, alpha)
-			detailColor = scaleColorAlpha(mixNRGBA(theme.ActiveText, theme.ActiveBg, 0.42), alpha)
+			bg = kit.Fade(kit.Mix(theme.Bg, theme.ActiveBg, 0.58), alpha)
+			fg = kit.Fade(theme.ActiveText, alpha)
+			detailColor = kit.Fade(kit.Mix(theme.ActiveText, theme.ActiveBg, 0.42), alpha)
 		}
 
 		accent := color.NRGBA{}
 		if selected && selectedT > 0 {
-			selectedBg := mixNRGBA(theme.HoverBg, theme.ActiveBg, 0.42)
+			selectedBg := kit.Mix(theme.HoverBg, theme.ActiveBg, 0.42)
 			selectedText := bestContrastColor(selectedBg, theme.ActiveText, theme.HoverText, theme.Text)
-			selectedDetail := mixNRGBA(selectedText, selectedBg, 0.46)
+			selectedDetail := kit.Mix(selectedText, selectedBg, 0.46)
 			if item.active {
-				bg = scaleColorAlpha(mixNRGBA(bg, selectedBg, 0.82*selectedT), alpha)
-				fg = scaleColorAlpha(mixNRGBA(theme.ActiveText, selectedText, 0.44*selectedT), alpha)
-				detailColor = scaleColorAlpha(mixNRGBA(detailColor, selectedDetail, 0.6*selectedT), alpha)
+				bg = kit.Fade(kit.Mix(bg, selectedBg, 0.82*selectedT), alpha)
+				fg = kit.Fade(kit.Mix(theme.ActiveText, selectedText, 0.44*selectedT), alpha)
+				detailColor = kit.Fade(kit.Mix(detailColor, selectedDetail, 0.6*selectedT), alpha)
 			} else {
-				bg = scaleColorAlpha(mixNRGBA(theme.Bg, selectedBg, 0.9*selectedT), alpha)
-				fg = scaleColorAlpha(mixNRGBA(theme.Text, selectedText, 0.88*selectedT), alpha)
-				detailColor = scaleColorAlpha(mixNRGBA(theme.Muted, selectedDetail, 0.76*selectedT), alpha)
+				bg = kit.Fade(kit.Mix(theme.Bg, selectedBg, 0.9*selectedT), alpha)
+				fg = kit.Fade(kit.Mix(theme.Text, selectedText, 0.88*selectedT), alpha)
+				detailColor = kit.Fade(kit.Mix(theme.Muted, selectedDetail, 0.76*selectedT), alpha)
 			}
-			accent = scaleColorAlpha(mixNRGBA(selectedText, theme.ActiveBg, 0.16), alpha*selectedT)
+			accent = kit.Fade(kit.Mix(selectedText, theme.ActiveBg, 0.16), alpha*selectedT)
 		}
 
-		return fixedHeight(gtx, rowH, func(gtx layout.Context) layout.Dimensions {
+		return kit.FixedHeight(gtx, rowH, func(gtx layout.Context) layout.Dimensions {
 			m := op.Record(gtx.Ops)
-			dims := fillBgExact(gtx, bg, func(gtx layout.Context) layout.Dimensions {
+			dims := kit.Fill(gtx, bg, func(gtx layout.Context) layout.Dimensions {
 				return layout.Inset{Left: unit.Dp(7), Right: unit.Dp(6), Top: unit.Dp(4), Bottom: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
 						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
@@ -1482,7 +1498,7 @@ func (ui *UI) layoutFunctionBarToolOption(th *material.Theme, gtx layout.Context
 							lbl.Color = fg
 							lbl.MaxLines = 1
 							lbl.Truncator = "…"
-							return layoutVCenteredLabel(gtx, lbl)
+							return kit.CenteredLabel(gtx, lbl)
 						}),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 							if item.shortcut == "" {
@@ -1495,7 +1511,7 @@ func (ui *UI) layoutFunctionBarToolOption(th *material.Theme, gtx layout.Context
 								lbl.Font.Weight = font.Medium
 								lbl.Color = detailColor
 								lbl.MaxLines = 1
-								return layoutVCenteredLabel(gtx, lbl)
+								return kit.CenteredLabel(gtx, lbl)
 							})
 						}),
 					)
@@ -1542,28 +1558,28 @@ func (ui *UI) layoutFunctionBarToolsCard(th *material.Theme, gtx layout.Context,
 	}
 	if hoverID != ui.functionBarToolsHoverID {
 		ui.functionBarToolsHoverID = hoverID
-		ui.functionBarToolsHoverAnim.setHover(hoverID, gtx.Now)
+		ui.functionBarToolsHoverAnim.SetHover(hoverID, gtx.Now)
 		gtx.Execute(op.InvalidateCmd{})
 	}
-	return fixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
-		dims := fillRoundedClipBox(
+	return kit.FixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
+		dims := kit.FillRoundedClip(
 			gtx,
 			gtx.Dp(unit.Dp(filePaneOverlayCornerDp)),
-			scaleColorAlpha(theme.Bg, alpha),
-			scaleColorAlpha(theme.Border, alpha),
+			kit.Fade(theme.Bg, alpha),
+			kit.Fade(theme.Border, alpha),
 			func(gtx layout.Context) layout.Dimensions {
 				children := make([]layout.FlexChild, 0, len(items)+2)
 				children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return fixedHeight(gtx, ui.fileContextMenuTitleHeight(gtx), func(gtx layout.Context) layout.Dimensions {
+					return kit.FixedHeight(gtx, ui.fileContextMenuTitleHeight(gtx), func(gtx layout.Context) layout.Dimensions {
 						return layout.Inset{Left: unit.Dp(7), Right: unit.Dp(7), Top: unit.Dp(4), Bottom: unit.Dp(2)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 							lbl := material.Caption(th, "Tools")
 							lbl.Font.Typeface = ui.interfaceTypeface()
 							lbl.Font.Weight = font.Medium
 							lbl.TextSize = scaleConfigFontSize(ui.fmCfg, 9)
-							lbl.Color = scaleColorAlpha(theme.Title, alpha)
+							lbl.Color = kit.Fade(theme.Title, alpha)
 							lbl.MaxLines = 1
 							lbl.Truncator = "…"
-							return layoutVCenteredLabel(gtx, lbl)
+							return kit.CenteredLabel(gtx, lbl)
 						})
 					})
 				}))
@@ -1571,7 +1587,7 @@ func (ui *UI) layoutFunctionBarToolsCard(th *material.Theme, gtx layout.Context,
 					i := i
 					item := item
 					children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						hoverFill, animating := ui.functionBarToolsHoverAnim.hoverFill(gtx.Now, item.key)
+						hoverFill, animating := ui.functionBarToolsHoverAnim.Hover(gtx.Now, item.key)
 						if animating {
 							gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(16 * time.Millisecond)})
 						}
@@ -1604,7 +1620,7 @@ func (ui *UI) layoutFunctionBarPopup(th *material.Theme, gtx layout.Context) lay
 		}
 	}
 
-	alpha, slideY, animating := popupOpenProgress(gtx.Now, ui.functionBarToolsOpenedAt)
+	alpha, slideY, animating := kit.Opening(gtx.Now, ui.functionBarToolsOpenedAt)
 	if animating {
 		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(16 * time.Millisecond)})
 	}

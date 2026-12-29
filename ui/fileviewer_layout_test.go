@@ -5,6 +5,7 @@ package ui
 
 import (
 	resources "hexone"
+	"hexone/ui/kit"
 	"image"
 	"os"
 	"path/filepath"
@@ -368,38 +369,6 @@ func TestFileViewerContentScrollReleasesTerminalFocus(t *testing.T) {
 	}
 }
 
-func TestFileViewerTabAnimationFollowsHistoryToggle(t *testing.T) {
-	now := time.Date(2026, time.March, 8, 12, 0, 0, 0, time.UTC)
-	st := &fileViewerState{mode: "hex"}
-
-	if got := st.activeTabKey(); got != "hex" {
-		t.Fatalf("activeTabKey=%q want %q", got, "hex")
-	}
-	st.setHistoryOpen(true, now)
-	if !st.historyOpen {
-		t.Fatal("history should open")
-	}
-	if got := st.tabPrev; got != "hex" {
-		t.Fatalf("tabPrev=%q want %q", got, "hex")
-	}
-
-	pos, anim := st.tabPosition(now.Add(toolbarAnimDur / 2))
-	if !anim {
-		t.Fatal("tabPosition should animate after history opens")
-	}
-	if pos <= 1 || pos >= 3 {
-		t.Fatalf("tabPosition=%v want between 1 and 3", pos)
-	}
-
-	fillHistory, anim := st.tabFill(now.Add(toolbarAnimDur/2), "history")
-	if !anim {
-		t.Fatal("tabFill should animate for history tab")
-	}
-	if fillHistory <= 0 || fillHistory >= 1 {
-		t.Fatalf("history fill=%v want between 0 and 1", fillHistory)
-	}
-}
-
 func TestFileViewerModeTabsUseCompactRetroWidths(t *testing.T) {
 	cfg := fm.DefaultConfig()
 	cfg.Tabs.WidthMode = "fixed"
@@ -607,7 +576,7 @@ func TestFileViewerCmdModeActionTogglesHistory(t *testing.T) {
 			ui.setFileViewerMode("command", gtx.Now)
 		}
 		if historyClicked {
-			st.setHistoryOpen(!st.historyOpen, gtx.Now)
+			st.setHistoryOpen(!st.historyOpen)
 		}
 		ui.layoutFileViewerModeTabs(th, gtx, st, tabStripHeightDp)
 		router.Frame(gtx.Ops)
@@ -1084,7 +1053,7 @@ func TestFileViewerInlineCommandDisplayWidthLeavesFullTextPadding(t *testing.T) 
 	lbl.Font.Typeface = ui.tabStripTypeface()
 	lbl.Font.Weight = font.Medium
 	lbl.TextSize = ui.tabStripTextSize()
-	labelW := measureLabelUnconstrained(gtx, lbl).Size.X
+	labelW := kit.MeasureLabel(gtx, lbl).Size.X
 	wantPadding := gtx.Dp(unit.Dp(viewerInlineCommandMeasurePaddingDp))
 	if got := dims.Size.X - labelW; got < wantPadding {
 		t.Fatalf("inline command padding=%dpx want at least %dpx", got, wantPadding)

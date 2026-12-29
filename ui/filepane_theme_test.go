@@ -5,6 +5,7 @@ package ui
 
 import (
 	"hexone/fm"
+	"hexone/ui/kit"
 	"image/color"
 	"testing"
 )
@@ -31,8 +32,8 @@ func TestFilePaneInactiveShadeColorStaysSubtle(t *testing.T) {
 	}
 
 	light := filePaneInactiveShadeColor(cfg, color.NRGBA{R: 240, G: 244, B: 250, A: 255})
-	if light != (color.NRGBA{R: 200, G: 200, B: 200, A: 54}) {
-		t.Fatalf("light pane shade=%v want %v", light, color.NRGBA{R: 200, G: 200, B: 200, A: 54})
+	if light != (color.NRGBA{R: 197, G: 200, B: 205, A: 54}) {
+		t.Fatalf("light pane shade=%v want %v", light, color.NRGBA{R: 197, G: 200, B: 205, A: 54})
 	}
 
 	cfg.General.DimInactivePanes = false
@@ -52,8 +53,8 @@ func TestFilePaneScrollbarDefaultsContrastWithPaneBackground(t *testing.T) {
 			CurrentDirText:     fm.DefaultCurrentDirTextHex,
 		},
 	})
-	if contrastScore(dark.PaneBg, dark.ScrollThumb) < 4 {
-		t.Fatalf("dark scrollbar contrast=%0.2f want >= 4", contrastScore(dark.PaneBg, dark.ScrollThumb))
+	if kit.Contrast(dark.PaneBg, dark.ScrollThumb) < 4 {
+		t.Fatalf("dark scrollbar contrast=%0.2f want >= 4", kit.Contrast(dark.PaneBg, dark.ScrollThumb))
 	}
 
 	light := filePanePaletteFromConfig(&fm.Config{
@@ -65,8 +66,8 @@ func TestFilePaneScrollbarDefaultsContrastWithPaneBackground(t *testing.T) {
 			CurrentDirText:     "#111827",
 		},
 	})
-	if contrastScore(light.PaneBg, light.ScrollThumb) < 4 {
-		t.Fatalf("light scrollbar contrast=%0.2f want >= 4", contrastScore(light.PaneBg, light.ScrollThumb))
+	if kit.Contrast(light.PaneBg, light.ScrollThumb) < 4 {
+		t.Fatalf("light scrollbar contrast=%0.2f want >= 4", kit.Contrast(light.PaneBg, light.ScrollThumb))
 	}
 }
 

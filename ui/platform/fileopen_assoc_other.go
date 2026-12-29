@@ -37,7 +37,3 @@ func OpenFileWithSystemAssociation(filePath string) error {
 	cmd := exec.Command(program, filePath)
 	return cmd.Start()
 }
-
-func configureViewerCommandProcess(cmd *exec.Cmd) {
-	_ = cmd
-}

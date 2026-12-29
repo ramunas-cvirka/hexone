@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"hexone/filesys"
+	"hexone/ui/kit"
 	"image"
 	"image/color"
 	"io"
@@ -47,10 +48,8 @@ type hexViewerState struct {
 	bytesPerLine  int
 	topLine       int64
 	visibleLines  int
-	scrollCarry   float32
-	visualTop     float64
-	visualReady   bool
-	visualAt      time.Time
+	wheel         kit.Wheel
+	glide         kit.Glide // of topLine, in lines
 	displayTop    int64
 	displayY      int
 	displayCount  int
@@ -184,23 +183,14 @@ func (v *hexViewerState) clampTop() {
 	if v.dragTop > maxTop {
 		v.dragTop = maxTop
 	}
-	if v.visualReady {
-		if v.visualTop < 0 {
-			v.visualTop = 0
-		}
-		if v.visualTop > float64(maxTop) {
-			v.visualTop = float64(maxTop)
-		}
-	}
+	v.glide.Limit(float64(maxTop))
 }
 
 func (v *hexViewerState) syncVisualTop() {
 	if v == nil {
 		return
 	}
-	v.visualTop = float64(v.topLine)
-	v.visualReady = true
-	v.visualAt = time.Time{}
+	v.glide.JumpTo(float64(v.topLine))
 	v.updateDisplayState()
 }
 
@@ -344,14 +334,6 @@ func (v *hexViewerState) renderedLineCount() int {
 	return int(total)
 }
 
-func (v *hexViewerState) smoothJumpThreshold() float64 {
-	limit := float64(streamSmoothJumpLines)
-	if visible := float64(v.visibleLines) * 0.75; visible > limit {
-		limit = visible
-	}
-	return limit
-}
-
 func (v *hexViewerState) selectionAutoScrollActive() bool {
 	return v != nil && v.autoScrollActive && v.selecting
 }
@@ -361,137 +343,29 @@ func (v *hexViewerState) updateDisplayState() {
 		return
 	}
 	total := v.totalLines()
-	if total <= 0 {
-		v.displayTop = 0
+	if total > 0 && (v.visibleLines < 1 || v.lineH <= 0) {
+		// Not measured yet: everything from the top line on.
+		v.displayTop = min(max(v.topLine, 0), v.maxTopLine())
 		v.displayY = 0
-		v.displayCount = 0
+		v.displayCount = int(max(total-v.displayTop, 1))
 		return
 	}
-	if v.visibleLines < 1 || v.lineH <= 0 {
-		v.displayTop = v.topLine
-		if v.displayTop < 0 {
-			v.displayTop = 0
-		}
-		if maxTop := v.totalLines() - int64(v.visibleLines); v.displayTop > maxTop && maxTop >= 0 {
-			v.displayTop = maxTop
-		}
-		v.displayY = 0
-		v.displayCount = int(total - v.displayTop)
-		if v.displayCount < 1 {
-			v.displayCount = 1
-		}
-		return
-	}
+	shown := v.glide.Shown(float64(v.topLine), float64(v.maxTopLine()))
+	v.displayTop, v.displayY, v.displayCount = kit.Rows(shown, v.lineH, v.visibleLines, total)
+}
 
-	visualTop := float64(v.topLine)
-	if v.visualReady {
-		visualTop = v.visualTop
-	}
-	maxTop := float64(v.totalLines() - int64(v.visibleLines))
-	if maxTop < 0 {
-		maxTop = 0
-	}
-	if visualTop < 0 {
-		visualTop = 0
-	}
-	if visualTop > maxTop {
-		visualTop = maxTop
-	}
-	top := int64(math.Floor(visualTop))
-	frac := visualTop - float64(top)
-	if frac < 0 {
-		frac = 0
-	}
-	if frac > 0 && float64(top) >= maxTop {
-		top = int64(maxTop)
-		frac = 0
-	}
-
-	offsetY := 0
-	if frac > 0 {
-		offsetY = -int(math.Round(frac * float64(v.lineH)))
-		if offsetY <= -v.lineH {
-			offsetY = 0
-			top++
-		}
-	}
-	if top < 0 {
-		top = 0
-	}
-	if max := v.totalLines() - int64(v.visibleLines); top > max && max >= 0 {
-		top = max
-		offsetY = 0
-	}
-
-	count := total - top
-	maxRows := v.visibleLines
-	if offsetY < 0 && top+int64(maxRows) < total {
-		maxRows++
-	}
-	if count > int64(maxRows) {
-		count = int64(maxRows)
-	}
-	if count < 1 {
-		count = 1
-	}
-	v.displayTop = top
-	v.displayY = offsetY
-	v.displayCount = int(count)
+func (v *hexViewerState) maxTopLine() int64 {
+	return max(v.totalLines()-int64(v.visibleLines), 0)
 }
 
 func (v *hexViewerState) prepareVisualScroll(now time.Time, smooth bool) bool {
 	if v == nil {
 		return false
 	}
-	target := float64(v.topLine)
-	if !v.visualReady {
-		v.visualTop = target
-		v.visualReady = true
-		v.visualAt = now
-		v.updateDisplayState()
-		return false
-	}
-	if !smooth || v.dragging || v.selecting || v.cancelPending {
-		v.visualTop = target
-		v.visualAt = now
-		v.updateDisplayState()
-		return false
-	}
-	if math.Abs(target-v.visualTop) > v.smoothJumpThreshold() {
-		v.visualTop = target
-		v.visualAt = now
-		v.updateDisplayState()
-		return false
-	}
-
-	if v.visualAt.IsZero() {
-		v.visualAt = now
-	}
-	dt := now.Sub(v.visualAt)
-	if dt < 0 {
-		dt = 0
-	}
-	if dt > 120*time.Millisecond {
-		v.visualTop = target
-		v.visualAt = now
-		v.updateDisplayState()
-		return false
-	}
-	if dt == 0 && target != v.visualTop {
-		dt = streamSmoothTick
-	}
-	if dt > 0 {
-		blend := float64(clamp01(float32(1 - math.Exp(-float64(dt)/float64(streamSmoothTau)))))
-		v.visualTop += (target - v.visualTop) * blend
-	}
-	v.visualAt = now
-	if math.Abs(target-v.visualTop) < streamSmoothSnapEpsilon {
-		v.visualTop = target
-		v.updateDisplayState()
-		return false
-	}
+	smooth = smooth && !v.dragging && !v.selecting && !v.cancelPending
+	moving := v.glide.Follow(float64(v.topLine), now, glideReach(smooth, streamSmoothJumpLines, v.visibleLines))
 	v.updateDisplayState()
-	return true
+	return moving
 }
 
 func (v *hexViewerState) autoScrollParams(pos image.Point) (int, int) {
@@ -797,20 +671,7 @@ func (v *hexViewerState) scrollByDelta(delta float32) {
 	} else if delta < -hexViewerWheelMaxLines {
 		delta = -hexViewerWheelMaxLines
 	}
-	if (delta > 0 && v.scrollCarry < 0) || (delta < 0 && v.scrollCarry > 0) {
-		v.scrollCarry = 0
-	}
-	v.scrollCarry += delta
-
-	steps := int64(0)
-	for v.scrollCarry >= 1 {
-		steps++
-		v.scrollCarry -= 1
-	}
-	for v.scrollCarry <= -1 {
-		steps--
-		v.scrollCarry += 1
-	}
+	steps := int64(v.wheel.Steps(delta))
 	if steps == 0 {
 		return
 	}
@@ -851,7 +712,7 @@ func (v *hexViewerState) computeLayout(size image.Point, scrollbarW int) {
 		anchor := v.topLine * int64(oldBPL)
 		v.bytesPerLine = newBPL
 		v.topLine = anchor / int64(newBPL)
-		v.visualReady = false
+		v.glide = kit.Glide{}
 		v.displayTop = v.topLine
 		v.displayY = 0
 		v.displayCount = 0
@@ -925,50 +786,15 @@ func (v *hexViewerState) computeScrollbar() {
 	if v == nil {
 		return
 	}
-	totalLines := v.totalLines()
-	if totalLines <= int64(v.visibleLines) || v.trackRect.Dy() <= 0 {
-		v.thumbRect = image.Rectangle{}
+	v.thumbRect = image.Rectangle{}
+	if v.maxTopLine() == 0 {
 		return
 	}
-	maxTop := totalLines - int64(v.visibleLines)
-	thumbH := int(float64(v.trackRect.Dy()) * float64(v.visibleLines) / float64(totalLines))
-	if thumbH < fileViewerScrollbarMinThumbPx {
-		thumbH = fileViewerScrollbarMinThumbPx
-	}
-	if thumbH > v.trackRect.Dy() {
-		thumbH = v.trackRect.Dy()
-	}
-	maxTravel := v.trackRect.Dy() - thumbH
+	top := v.glide.Shown(float64(v.topLine), float64(v.maxTopLine()))
 	if v.dragging {
-		topForThumb := v.dragTop
-		if topForThumb < 0 {
-			topForThumb = 0
-		}
-		if topForThumb > maxTop {
-			topForThumb = maxTop
-		}
-		thumbY := 0
-		if maxTop > 0 && maxTravel > 0 {
-			thumbY = int(math.Round(float64(topForThumb) * float64(maxTravel) / float64(maxTop)))
-		}
-		v.thumbRect = viewerScrollbarThumbFromPosition(v.trackRect, thumbY, thumbH, true)
-		return
+		top = float64(v.dragTop)
 	}
-	thumbY := 0
-	if maxTop > 0 && maxTravel > 0 {
-		topForThumb := float64(v.topLine)
-		if v.visualReady {
-			topForThumb = v.visualTop
-		}
-		if topForThumb < 0 {
-			topForThumb = 0
-		}
-		if topForThumb > float64(maxTop) {
-			topForThumb = float64(maxTop)
-		}
-		thumbY = int(math.Round(topForThumb * float64(maxTravel) / float64(maxTop)))
-	}
-	v.thumbRect = viewerScrollbarThumbFromPosition(v.trackRect, thumbY, thumbH, true)
+	v.thumbRect = kit.Thumb(v.trackRect, layout.Vertical, int64(v.visibleLines), v.totalLines(), top)
 }
 
 func (v *hexViewerState) updateScrollbarHover(pos image.Point) bool {
@@ -1001,7 +827,7 @@ func (v *hexViewerState) lineFromPointY(y int) (int64, bool) {
 	line := v.displayTop
 	topY := v.hexRect.Min.Y + v.displayY
 	rendered := v.renderedLineCount()
-	if !v.visualReady && v.displayCount == 0 {
+	if !v.glide.Ready && v.displayCount == 0 {
 		line = v.topLine
 		topY = v.hexRect.Min.Y
 		rendered = int(total - v.topLine)
@@ -1047,36 +873,8 @@ func (v *hexViewerState) estimatedTopFromDragY(y, grabY int) int64 {
 	if v == nil {
 		return 0
 	}
-	totalLines := v.totalLines()
-	if totalLines <= int64(v.visibleLines) {
-		return 0
-	}
-	maxTop := totalLines - int64(v.visibleLines)
-	maxTravel := v.trackRect.Dy() - v.thumbRect.Dy()
-	if maxTravel <= 0 {
-		return 0
-	}
-	if grabY < 0 {
-		grabY = 0
-	}
-	if grabY > v.thumbRect.Dy() {
-		grabY = v.thumbRect.Dy()
-	}
-	dragY := y - v.trackRect.Min.Y - grabY
-	if dragY < 0 {
-		dragY = 0
-	}
-	if dragY > maxTravel {
-		dragY = maxTravel
-	}
-	return int64(float64(dragY) * float64(maxTop) / float64(maxTravel))
-}
-
-func (v *hexViewerState) verticalThumbGrabY(pos image.Point) int {
-	if thumb := v.thumbRect; thumb.Dy() > 0 && viewerPointInRect(pos, thumb) {
-		return pos.Y - thumb.Min.Y
-	}
-	return v.thumbRect.Dy() / 2
+	at, _ := kit.ThumbDrag(v.trackRect, v.thumbRect, layout.Vertical, image.Pt(0, y), grabY)
+	return int64(math.Round(at * float64(v.maxTopLine())))
 }
 
 func computeHexBytesPerLine(width, charW, offsetDigits, groupBytes int) int {
@@ -1598,7 +1396,7 @@ func (ui *UI) layoutHexOutputView(th *material.Theme, gtx layout.Context, st *fi
 		}
 	}
 	if animating {
-		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(streamSmoothTick)})
+		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(kit.GlideTick)})
 	}
 	if v.autoScrollActive && !v.autoScrollAt.IsZero() {
 		gtx.Execute(op.InvalidateCmd{At: v.autoScrollAt})
@@ -1639,7 +1437,7 @@ func (ui *UI) drawHexOutput(gtx layout.Context, th *material.Theme, st *fileView
 	y := v.displayY
 	total := v.totalLines()
 	start := v.displayTop
-	if !v.visualReady && v.displayCount == 0 {
+	if !v.glide.Ready && v.displayCount == 0 {
 		start = v.topLine
 		y = 0
 	}
@@ -1741,7 +1539,7 @@ func (ui *UI) drawMonoCell(th *material.Theme, gtx layout.Context, pos image.Poi
 	lbl.Color = fg
 	lbl.MaxLines = 1
 	lbl.Truncator = ""
-	layoutVCenteredLabel(lineGTX, lbl)
+	kit.CenteredLabel(lineGTX, lbl)
 	offset.Pop()
 }
 
@@ -1982,7 +1780,7 @@ func (ui *UI) drawHexScrollTooltip(gtx layout.Context, th *material.Theme, st *f
 	cgtx := gtx
 	cgtx.Constraints = layout.Exact(image.Pt(boxW, boxH))
 	stack := op.Offset(image.Pt(x, y)).Push(gtx.Ops)
-	_ = fillRoundedBox(
+	_ = kit.FillRounded(
 		cgtx,
 		cgtx.Dp(unit.Dp(6)),
 		theme.TooltipBg,
@@ -1996,7 +1794,7 @@ func (ui *UI) drawHexScrollTooltip(gtx layout.Context, th *material.Theme, st *f
 			}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				lbl := ui.hexScrollTooltipLabel(th, msg)
 				lbl.Color = theme.TooltipText
-				return layoutVCenteredLabel(gtx, lbl)
+				return kit.CenteredLabel(gtx, lbl)
 			})
 		},
 	)
@@ -2073,7 +1871,7 @@ func (ui *UI) handleHexViewerEvents(gtx layout.Context, st *fileViewerState) {
 			if pe.Buttons.Contain(pointer.ButtonPrimary) && viewerPointInRect(pos, v.trackRect) {
 				v.dragging = true
 				v.dragID = pe.PointerID
-				v.dragGrabY = v.verticalThumbGrabY(pos)
+				v.dragGrabY = kit.ThumbGrab(v.thumbRect, layout.Vertical, pos)
 				v.dragTop = v.estimatedTopFromDragY(pos.Y, v.dragGrabY)
 				v.updateScrollbarHover(pos)
 				gtx.Execute(pointer.GrabCmd{Tag: &v.pointerTag, ID: pe.PointerID})

@@ -4,17 +4,19 @@
 package ui
 
 import (
+	"encoding/hex"
+	"hexone/protocols"
 	"strconv"
 	"strings"
 )
 
 func encodeHexText(text string) (string, int) {
 	data := []byte(text)
-	return bytesHexCompact(data), len(data)
+	return strings.ToUpper(hex.EncodeToString(data)), len(data)
 }
 
 func decodeHex(hexStr string) (string, int, error) {
-	data, err := parseHexText(hexStr)
+	data, err := protocols.ParseHexText(hexStr)
 	if err != nil {
 		return "", 0, err
 	}

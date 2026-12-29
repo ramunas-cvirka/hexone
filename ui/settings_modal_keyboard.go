@@ -6,6 +6,7 @@ package ui
 import (
 	resources "hexone"
 	"hexone/fm"
+	"hexone/ui/kit"
 	"strings"
 	"time"
 
@@ -75,6 +76,8 @@ const (
 	settingsKeyboardFocusAssociationsApply
 	settingsKeyboardFocusAssociationsApp
 	settingsKeyboardFocusAssociationsRemove
+	settingsKeyboardFocusColorsTheme
+	settingsKeyboardFocusColorsThemeReset
 	settingsKeyboardFocusColorsScope
 	settingsKeyboardFocusColorsCategory
 	settingsKeyboardFocusColorsBgPicker
@@ -193,7 +196,7 @@ func settingsChoiceStep(current string, keys []string, step int) string {
 			break
 		}
 	}
-	return keys[dialogWrappedIndex(idx, len(keys), step)]
+	return keys[kit.WrapIndex(idx, len(keys), step)]
 }
 
 func (st *settingsModalState) showColorTextField() bool {
@@ -473,6 +476,10 @@ func (st *settingsModalState) focusOrder() []settingsKeyboardFocus {
 			}
 		}
 	case "colors":
+		order = append(order, settingsKeyboardFocusColorsTheme)
+		if st.hasOwnThemeColors() {
+			order = append(order, settingsKeyboardFocusColorsThemeReset)
+		}
 		order = append(order, settingsKeyboardFocusColorsScope)
 		if st.colorScope == "filenames" {
 			order = append(order, settingsKeyboardFocusFilenameRuleMode)
@@ -596,7 +603,7 @@ func (st *settingsModalState) stepKeyboardFocus(step int) bool {
 			break
 		}
 	}
-	next := order[dialogWrappedIndex(current, len(order), step)]
+	next := order[kit.WrapIndex(current, len(order), step)]
 	return st.setKeyboardFocus(next)
 }
 
@@ -612,7 +619,7 @@ func (st *settingsModalState) stepFooterAction(step int) bool {
 			break
 		}
 	}
-	next := order[dialogWrappedIndex(current, len(order), step)]
+	next := order[kit.WrapIndex(current, len(order), step)]
 	if next == st.normalizedFooterAction() {
 		return false
 	}
@@ -767,6 +774,10 @@ func (st *settingsModalState) activateFocusedAction(now time.Time) bool {
 		return true
 	case settingsKeyboardFocusFilenamePermIconPicker:
 		st.toggleFilenameIconPicker("filename-perm-icon")
+		return true
+	case settingsKeyboardFocusColorsThemeReset:
+		st.resetThemeColors()
+		st.setKeyboardFocus(settingsKeyboardFocusColorsTheme)
 		return true
 	case settingsKeyboardFocusFilenameAgeApply:
 		action, err := st.upsertCurrentFilenameAgeRule()
@@ -1057,7 +1068,7 @@ func (st *settingsModalState) stepPopupKeyboardRow(step, targetCount, ruleCount,
 	if kind == settingsPopupKeyboardViewerAssoc {
 		action = settingsPopupKeyboardActionRow
 	}
-	nextIndex := dialogWrappedIndex(currentIndex, count, step)
+	nextIndex := kit.WrapIndex(currentIndex, count, step)
 	return st.setPopupKeyboardFocus(kind, nextIndex, action)
 }
 
@@ -1404,8 +1415,8 @@ func (st *settingsModalState) stepPaneFontFamily(step int, families []resources.
 	if next == "" || next == current {
 		return false
 	}
-	st.paneFontPickerAnim.setValue(&st.paneFontFamily, next, now)
-	st.paneFontPickerAnim.anim.setPulse(next, now)
+	st.paneFontPickerAnim.Set(&st.paneFontFamily, next, now)
+	st.paneFontPickerAnim.SetPulse(next, now)
 	st.errText = ""
 	return true
 }
@@ -1426,8 +1437,8 @@ func (st *settingsModalState) stepInterfaceFontFamily(step int, families []resou
 	if next == "" || next == current {
 		return false
 	}
-	st.interfaceFontPickerAnim.setValue(&st.interfaceFontFamily, next, now)
-	st.interfaceFontPickerAnim.anim.setPulse(next, now)
+	st.interfaceFontPickerAnim.Set(&st.interfaceFontFamily, next, now)
+	st.interfaceFontPickerAnim.SetPulse(next, now)
 	st.errText = ""
 	return true
 }
@@ -1448,8 +1459,8 @@ func (st *settingsModalState) stepCurrentDirFontFamily(step int, families []reso
 	if next == "" || next == current {
 		return false
 	}
-	st.currentDirFontPickerAnim.setValue(&st.currentDirFontFamily, next, now)
-	st.currentDirFontPickerAnim.anim.setPulse(next, now)
+	st.currentDirFontPickerAnim.Set(&st.currentDirFontFamily, next, now)
+	st.currentDirFontPickerAnim.SetPulse(next, now)
 	st.errText = ""
 	return true
 }
@@ -1470,8 +1481,8 @@ func (st *settingsModalState) stepViewFontFamily(step int, families []resources.
 	if next == "" || next == current {
 		return false
 	}
-	st.viewFontPickerAnim.setValue(&st.viewFontFamily, next, now)
-	st.viewFontPickerAnim.anim.setPulse(next, now)
+	st.viewFontPickerAnim.Set(&st.viewFontFamily, next, now)
+	st.viewFontPickerAnim.SetPulse(next, now)
 	st.errText = ""
 	return true
 }
@@ -1492,8 +1503,8 @@ func (st *settingsModalState) stepTabsFontFamily(step int, families []resources.
 	if next == "" || next == current {
 		return false
 	}
-	st.tabsFontPickerAnim.setValue(&st.tabsFontFamily, next, now)
-	st.tabsFontPickerAnim.anim.setPulse(next, now)
+	st.tabsFontPickerAnim.Set(&st.tabsFontFamily, next, now)
+	st.tabsFontPickerAnim.SetPulse(next, now)
 	st.errText = ""
 	return true
 }
@@ -1514,8 +1525,8 @@ func (st *settingsModalState) stepTerminalFontFamily(step int, families []resour
 	if next == "" || next == current {
 		return false
 	}
-	st.terminalFontPickerAnim.setValue(&st.terminalFontFamily, next, now)
-	st.terminalFontPickerAnim.anim.setPulse(next, now)
+	st.terminalFontPickerAnim.Set(&st.terminalFontFamily, next, now)
+	st.terminalFontPickerAnim.SetPulse(next, now)
 	st.errText = ""
 	return true
 }
@@ -1534,13 +1545,13 @@ func (st *settingsModalState) stepCompletionSound(step int, now time.Time) bool 
 	if next == "" || next == current {
 		return false
 	}
-	st.generalCompletionSoundAnim.setValue(&st.generalCompletionSound, next, now)
-	st.generalCompletionSoundAnim.anim.setPulse(next, now)
+	st.generalCompletionSoundAnim.Set(&st.generalCompletionSound, next, now)
+	st.generalCompletionSoundAnim.SetPulse(next, now)
 	st.errText = ""
 	return true
 }
 
-func (st *settingsModalState) stepPaneWeight(current *string, anim *settingsChoiceAnim, fallback string, step int, now time.Time) bool {
+func (st *settingsModalState) stepPaneWeight(current *string, anim *kit.Choice, fallback string, step int, now time.Time) bool {
 	if st == nil || current == nil || anim == nil {
 		return false
 	}
@@ -1554,8 +1565,8 @@ func (st *settingsModalState) stepPaneWeight(current *string, anim *settingsChoi
 	if next == "" || next == value {
 		return false
 	}
-	anim.setValue(current, next, now)
-	anim.anim.setPulse(next, now)
+	anim.Set(current, next, now)
+	anim.SetPulse(next, now)
 	st.errText = ""
 	return true
 }
@@ -1697,7 +1708,7 @@ func (st *settingsModalState) stepColorScope(step int, now time.Time) bool {
 	if next == "" || next == current {
 		return false
 	}
-	st.colorScopeAnim.anim.setPulse(next, now)
+	st.colorScopeAnim.SetPulse(next, now)
 	st.setColorScope(next, now)
 	return true
 }
@@ -1712,8 +1723,8 @@ func (st *settingsModalState) stepFilenameRuleMode(step int, now time.Time) bool
 	if next == "" || next == current {
 		return false
 	}
-	st.filenameRuleModeAnim.anim.setPulse(next, now)
-	st.filenameRuleModeAnim.setValue(&st.filenameRuleMode, next, now)
+	st.filenameRuleModeAnim.SetPulse(next, now)
+	st.filenameRuleModeAnim.Set(&st.filenameRuleMode, next, now)
 	return true
 }
 
@@ -1730,8 +1741,8 @@ func (st *settingsModalState) stepFilenameAgeUnit(step int, now time.Time) bool 
 	if next == "" || next == current {
 		return false
 	}
-	st.filenameAgeUnitAnim.anim.setPulse(next, now)
-	st.filenameAgeUnitAnim.setValue(&st.filenameAgeUnit, next, now)
+	st.filenameAgeUnitAnim.SetPulse(next, now)
+	st.filenameAgeUnitAnim.Set(&st.filenameAgeUnit, next, now)
 	st.errText = ""
 	return true
 }
@@ -1749,8 +1760,8 @@ func (st *settingsModalState) stepFilenamePermMatch(step int, now time.Time) boo
 	if next == "" || next == current {
 		return false
 	}
-	st.filenamePermMatchAnim.anim.setPulse(next, now)
-	st.filenamePermMatchAnim.setValue(&st.filenamePermMatch, next, now)
+	st.filenamePermMatchAnim.SetPulse(next, now)
+	st.filenamePermMatchAnim.Set(&st.filenamePermMatch, next, now)
 	st.errText = ""
 	return true
 }
@@ -1768,8 +1779,8 @@ func (st *settingsModalState) stepFilenameSizeMatch(step int, now time.Time) boo
 	if next == "" || next == current {
 		return false
 	}
-	st.filenameSizeMatchAnim.anim.setPulse(next, now)
-	st.filenameSizeMatchAnim.setValue(&st.filenameSizeMatch, next, now)
+	st.filenameSizeMatchAnim.SetPulse(next, now)
+	st.filenameSizeMatchAnim.Set(&st.filenameSizeMatch, next, now)
 	st.errText = ""
 	return true
 }
@@ -1787,13 +1798,13 @@ func (st *settingsModalState) stepFilenameSizeUnit(step int, now time.Time) bool
 	if next == "" || next == current {
 		return false
 	}
-	st.filenameSizeUnitAnim.anim.setPulse(next, now)
-	st.filenameSizeUnitAnim.setValue(&st.filenameSizeUnit, next, now)
+	st.filenameSizeUnitAnim.SetPulse(next, now)
+	st.filenameSizeUnitAnim.Set(&st.filenameSizeUnit, next, now)
 	st.errText = ""
 	return true
 }
 
-func (st *settingsModalState) stepFilenameTarget(current *string, anim *settingsChoiceAnim, step int, now time.Time) bool {
+func (st *settingsModalState) stepFilenameTarget(current *string, anim *kit.Choice, step int, now time.Time) bool {
 	if st == nil || current == nil || anim == nil || len(filenameTargetOptions) == 0 {
 		return false
 	}
@@ -1806,8 +1817,8 @@ func (st *settingsModalState) stepFilenameTarget(current *string, anim *settings
 	if next == "" || next == active {
 		return false
 	}
-	anim.anim.setPulse(next, now)
-	anim.setValue(current, next, now)
+	anim.SetPulse(next, now)
+	anim.Set(current, next, now)
 	st.errText = ""
 	return true
 }
@@ -1849,6 +1860,8 @@ func (st *settingsModalState) stepFocusedHorizontalGroup(step int, families []re
 		return st.stepPaneDatePreset(step, now)
 	case settingsKeyboardFocusFilePaneTimeStyle:
 		return st.stepPaneTimePreset(step, now)
+	case settingsKeyboardFocusColorsTheme:
+		return st.stepTheme(step, now)
 	case settingsKeyboardFocusColorsScope:
 		return st.stepColorScope(step, now)
 	case settingsKeyboardFocusFilenameRuleMode:

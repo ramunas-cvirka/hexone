@@ -6,6 +6,8 @@ package ui
 import (
 	resources "hexone"
 	"hexone/fm"
+	"hexone/shells"
+	"hexone/ui/kit"
 	uitheme "hexone/ui/theme"
 	"image"
 	"image/color"
@@ -47,13 +49,8 @@ func (ui *UI) tabStripHeight(gtx layout.Context) int {
 	return height
 }
 
-type appTabStripGeometry struct {
-	activeMinX    int
-	activeMaxX    int
-	activeVisible bool
-}
-
 type appTabStripStyle struct {
+	inks             tabStripInks
 	open             bool
 	activeBackground color.NRGBA
 	keyboardFocus    color.NRGBA
@@ -62,29 +59,17 @@ type appTabStripStyle struct {
 type filePaneTabSet struct {
 	tabs        []*filePaneState
 	active      int
-	scroll      int
-	tabClicks   []widget.Clickable
-	closeClicks []widget.Clickable
+	strip       kit.Strip
 	remoteHover []*remoteIndicatorHover
-	prevClick   widget.Clickable
-	nextClick   widget.Clickable
-	addClick    widget.Clickable
-	geometry    appTabStripGeometry
 }
 
 type terminalTabSet struct {
 	sessions     []*terminalSession
 	active       int
-	scroll       int
-	tabClicks    []widget.Clickable
-	closeClicks  []widget.Clickable
+	strip        kit.Strip
 	remoteHover  []*remoteIndicatorHover
-	prevClick    widget.Clickable
-	nextClick    widget.Clickable
-	addClick     widget.Clickable
 	snippetClick widget.Clickable
 	maxClick     widget.Clickable
-	geometry     appTabStripGeometry
 }
 
 type appTabItem struct {
@@ -99,12 +84,6 @@ type appTabItem struct {
 type remoteIndicatorHover struct {
 	identity string
 	hovered  bool
-}
-
-type appTabStripActions struct {
-	selectIdx int
-	closeIdx  int
-	add       bool
 }
 
 func (ui *UI) installFilePaneHandlers(idx int, pane *filePaneState) {
@@ -217,7 +196,7 @@ func (ui *UI) activateFilePaneTab(paneIdx, tabIdx int) bool {
 		closeFilePaneTabTransient(ui.filePanes[paneIdx])
 	}
 	set.active = tabIdx
-	set.scroll = clampTabScrollAnchor(set.scroll, len(set.tabs))
+	set.strip.Scroll = clampTabScrollAnchor(set.strip.Scroll, len(set.tabs))
 	ui.filePanes[paneIdx] = set.tabs[tabIdx]
 	ui.setActiveFilePane(paneIdx)
 	return true
@@ -279,7 +258,7 @@ func (ui *UI) stepFilePaneTab(paneIdx, step int) bool {
 	if !ui.activateFilePaneTab(paneIdx, next) {
 		return false
 	}
-	set.scroll = tabScrollToActive(set.scroll, set.active)
+	set.strip.Show(set.active)
 	return true
 }
 
@@ -317,7 +296,7 @@ func (ui *UI) addFilePaneTab(paneIdx int) bool {
 	ui.installFilePaneHandlers(paneIdx, pane)
 	set.tabs = append(set.tabs, pane)
 	set.active = len(set.tabs) - 1
-	set.scroll = tabScrollToActive(set.scroll, set.active)
+	set.strip.Show(set.active)
 	ui.filePanes[paneIdx] = pane
 	ui.requestPaneLoadWithSelection(paneIdx, dir, "", "", 0)
 	return true
@@ -357,7 +336,7 @@ func (ui *UI) addFilePaneTabForRemoteSync(paneIdx int, now time.Time) bool {
 	ui.installFilePaneHandlers(paneIdx, pane)
 	set.tabs = append(set.tabs, pane)
 	set.active = len(set.tabs) - 1
-	set.scroll = tabScrollToActive(set.scroll, set.active)
+	set.strip.Show(set.active)
 	ui.filePanes[paneIdx] = pane
 	ui.setActiveFilePane(paneIdx)
 	return true
@@ -388,7 +367,7 @@ func (ui *UI) closeFilePaneTab(paneIdx, tabIdx int) bool {
 		set.active--
 	}
 	set.active = clampTabIndex(set.active, len(set.tabs))
-	set.scroll = tabScrollAfterClose(set.scroll, tabIdx, len(set.tabs))
+	set.strip.Closed(tabIdx, len(set.tabs))
 	ui.filePanes[paneIdx] = set.tabs[set.active]
 	ui.setActiveFilePane(paneIdx)
 	return true
@@ -447,20 +426,17 @@ func (ui *UI) layoutFilePaneTabStrip(th *material.Theme, gtx layout.Context, pan
 		item.remote = prepareRemoteIndicatorHover(set.remoteHover[i], item.remoteKey)
 		items = append(items, item)
 	}
-	style := appTabStripStyle{
-		open:             true,
-		activeBackground: filePanePaletteFromConfig(ui.fmCfg).CurrentDirBg,
-	}
-	actions, dims, geometry := ui.layoutAppTabStrip(th, gtx, items, &set.scroll, &set.tabClicks, &set.closeClicks, &set.prevClick, &set.nextClick, &set.addClick, style)
-	set.geometry = geometry
-	if actions.selectIdx >= 0 {
-		ui.activateFilePaneTab(paneIdx, actions.selectIdx)
+	inks := ui.tabStripInks()
+	style := appTabStripStyle{inks: inks, open: true, activeBackground: inks.CurrentDirBg}
+	actions, dims := ui.layoutAppTabStrip(th, gtx, items, &set.strip, style)
+	if actions.Select >= 0 {
+		ui.activateFilePaneTab(paneIdx, actions.Select)
 		gtx.Execute(opInvalidate())
 	}
-	if actions.closeIdx >= 0 && ui.closeFilePaneTab(paneIdx, actions.closeIdx) {
+	if actions.Close >= 0 && ui.closeFilePaneTab(paneIdx, actions.Close) {
 		gtx.Execute(opInvalidate())
 	}
-	if actions.add && ui.addFilePaneTab(paneIdx) {
+	if actions.Add && ui.addFilePaneTab(paneIdx) {
 		gtx.Execute(opInvalidate())
 	}
 	return dims
@@ -495,7 +471,7 @@ func (ui *UI) activateTerminalTab(tabIdx int) bool {
 		ui.terminal.setActive(false)
 	}
 	ui.terminalTabs.active = tabIdx
-	ui.terminalTabs.scroll = clampTabScrollAnchor(ui.terminalTabs.scroll, len(ui.terminalTabs.sessions))
+	ui.terminalTabs.strip.Scroll = clampTabScrollAnchor(ui.terminalTabs.strip.Scroll, len(ui.terminalTabs.sessions))
 	ui.terminal = ui.terminalTabs.sessions[tabIdx]
 	ui.terminal.setActive(wasActive)
 	if wasActive {
@@ -516,7 +492,7 @@ func (ui *UI) stepTerminalTab(step int) bool {
 	if !ui.activateTerminalTab(next) {
 		return false
 	}
-	ui.terminalTabs.scroll = tabScrollToActive(ui.terminalTabs.scroll, ui.terminalTabs.active)
+	ui.terminalTabs.strip.Show(ui.terminalTabs.active)
 	return true
 }
 
@@ -539,7 +515,7 @@ func (ui *UI) addTerminalTab() bool {
 	st.setActive(wasActive)
 	ui.terminalTabs.sessions = append(ui.terminalTabs.sessions, st)
 	ui.terminalTabs.active = len(ui.terminalTabs.sessions) - 1
-	ui.terminalTabs.scroll = tabScrollToActive(ui.terminalTabs.scroll, ui.terminalTabs.active)
+	ui.terminalTabs.strip.Show(ui.terminalTabs.active)
 	ui.terminal = st
 	if wasActive {
 		st.focusKeyboard()
@@ -565,7 +541,7 @@ func (ui *UI) closeTerminalTab(tabIdx int) bool {
 		set.active--
 	}
 	set.active = clampTabIndex(set.active, len(set.sessions))
-	set.scroll = tabScrollAfterClose(set.scroll, tabIdx, len(set.sessions))
+	set.strip.Closed(tabIdx, len(set.sessions))
 	ui.terminal = set.sessions[set.active]
 	ui.terminal.setActive(wasActive)
 	if wasActive {
@@ -622,34 +598,33 @@ func (ui *UI) layoutTerminalTabStrip(th *material.Theme, gtx layout.Context) lay
 	if ui.terminalMaximized() {
 		icon = uitheme.FullscreenExitIcon()
 	}
+	style := appTabStripStyle{inks: ui.terminalTabStripInks(), open: true, activeBackground: kit.Colors().Terminal.Background}
 	return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-			style := appTabStripStyle{open: true, activeBackground: terminalBG}
-			actions, dims, geometry := ui.layoutAppTabStrip(th, gtx, items, &ui.terminalTabs.scroll, &ui.terminalTabs.tabClicks, &ui.terminalTabs.closeClicks, &ui.terminalTabs.prevClick, &ui.terminalTabs.nextClick, &ui.terminalTabs.addClick, style)
-			ui.terminalTabs.geometry = geometry
-			if actions.selectIdx >= 0 {
-				ui.activateTerminalTab(actions.selectIdx)
+			actions, dims := ui.layoutAppTabStrip(th, gtx, items, &ui.terminalTabs.strip, style)
+			if actions.Select >= 0 {
+				ui.activateTerminalTab(actions.Select)
 				gtx.Execute(opInvalidate())
 			}
-			if actions.closeIdx >= 0 && ui.closeTerminalTab(actions.closeIdx) {
+			if actions.Close >= 0 && ui.closeTerminalTab(actions.Close) {
 				gtx.Execute(opInvalidate())
 			}
-			if actions.add && ui.addTerminalTab() {
+			if actions.Add && ui.addTerminalTab() {
 				gtx.Execute(opInvalidate())
 			}
 			return dims
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return ui.layoutTabStripSeparatorStyle(gtx, true)
+			return layoutTabStripSeparator(gtx, style)
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return ui.layoutTabStripButton(th, gtx, &ui.terminalTabs.snippetClick, uitheme.FavoriteIcon(ui.terminalSnippetMenuOpen), true)
+			return ui.layoutTabStripButton(gtx, style.inks, &ui.terminalTabs.snippetClick, uitheme.FavoriteIcon(ui.terminalSnippetMenuOpen), true)
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return ui.layoutTabStripSeparatorStyle(gtx, true)
+			return layoutTabStripSeparator(gtx, style)
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return ui.layoutTabStripButton(th, gtx, &ui.terminalTabs.maxClick, icon, true)
+			return ui.layoutTabStripButton(gtx, style.inks, &ui.terminalTabs.maxClick, icon, true)
 		}),
 	)
 }
@@ -658,34 +633,31 @@ func (ui *UI) layoutAppTabStrip(
 	th *material.Theme,
 	gtx layout.Context,
 	items []appTabItem,
-	scroll *int,
-	tabClicks *[]widget.Clickable,
-	closeClicks *[]widget.Clickable,
-	prevClick, nextClick, addClick *widget.Clickable,
+	strip *kit.Strip,
 	style appTabStripStyle,
-) (appTabStripActions, layout.Dimensions, appTabStripGeometry) {
-	actions := appTabStripActions{selectIdx: -1, closeIdx: -1}
-	geometry := appTabStripGeometry{}
+) (kit.StripPress, layout.Dimensions) {
+	actions := kit.StripPress{Select: -1, Close: -1}
+	strip.ActiveFrom, strip.ActiveTo, strip.ActiveVisible = 0, 0, false
 	if len(items) == 0 {
-		return actions, layout.Dimensions{}, geometry
+		return actions, layout.Dimensions{}
 	}
-	ensureClickableSlice(tabClicks, len(items))
-	ensureClickableSlice(closeClicks, len(items))
-	if addClick.Clicked(gtx) {
-		actions.add = true
+	ensureClickableSlice(&strip.Tabs, len(items))
+	ensureClickableSlice(&strip.Closes, len(items))
+	if strip.Add.Clicked(gtx) {
+		actions.Add = true
 	}
-	for i := range *tabClicks {
-		if (*tabClicks)[i].Clicked(gtx) {
-			actions.selectIdx = i
+	for i := range strip.Tabs {
+		if strip.Tabs[i].Clicked(gtx) {
+			actions.Select = i
 		}
 	}
-	for i := range *closeClicks {
-		if (*closeClicks)[i].Clicked(gtx) {
-			actions.closeIdx = i
+	for i := range strip.Closes {
+		if strip.Closes[i].Clicked(gtx) {
+			actions.Close = i
 		}
 	}
-	if actions.closeIdx >= 0 {
-		actions.selectIdx = -1
+	if actions.Close >= 0 {
+		actions.Select = -1
 	}
 	widths := ui.tabStripWidths(th, gtx, ui.fmCfg, items)
 	minWidths := tabStripMinWidths(gtx, ui.fmCfg, len(items))
@@ -694,29 +666,29 @@ func (ui *UI) layoutAppTabStrip(
 		available = 1
 	}
 	controlW := tabStripControlWidth(gtx)
-	plan := tabStripPlanWithMin(widths, minWidths, available, controlW, *scroll)
-	*scroll = clampTabScrollAnchor(*scroll, len(items))
+	plan := tabStripPlanWithMin(widths, minWidths, available, controlW, strip.Scroll)
+	strip.Scroll = clampTabScrollAnchor(strip.Scroll, len(items))
 	if !plan.overflow {
-		*scroll = 0
+		strip.Scroll = 0
 	}
-	if prevClick.Clicked(gtx) && plan.overflow && plan.start > 0 {
-		*scroll = tabStripPrevScrollAnchor(plan)
-		plan = tabStripPlanWithMin(widths, minWidths, available, controlW, *scroll)
+	if strip.Prev.Clicked(gtx) && plan.overflow && plan.start > 0 {
+		strip.Scroll = tabStripPrevScrollAnchor(plan)
+		plan = tabStripPlanWithMin(widths, minWidths, available, controlW, strip.Scroll)
 	}
-	if nextClick.Clicked(gtx) && plan.overflow && plan.end < len(items) {
-		*scroll = tabStripNextScrollAnchor(plan, len(items))
-		plan = tabStripPlanWithMin(widths, minWidths, available, controlW, *scroll)
+	if strip.Next.Clicked(gtx) && plan.overflow && plan.end < len(items) {
+		strip.Scroll = tabStripNextScrollAnchor(plan, len(items))
+		plan = tabStripPlanWithMin(widths, minWidths, available, controlW, strip.Scroll)
 	}
 
-	dims := fixedHeight(gtx, ui.tabStripHeight(gtx), func(gtx layout.Context) layout.Dimensions {
+	dims := kit.FixedHeight(gtx, ui.tabStripHeight(gtx), func(gtx layout.Context) layout.Dimensions {
 		children := make([]layout.FlexChild, 0, len(items)+4)
 		x := 0
 		if plan.overflow {
 			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return ui.layoutTabStripButton(th, gtx, prevClick, uitheme.ChevronLeftIcon(), plan.start > 0)
+				return ui.layoutTabStripButton(gtx, style.inks, &strip.Prev, uitheme.ChevronLeftIcon(), plan.start > 0)
 			}))
 			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return ui.layoutTabStripSeparatorStyle(gtx, style.open)
+				return layoutTabStripSeparator(gtx, style)
 			}))
 			x += controlW + tabStripSeparatorWidth(gtx)
 		}
@@ -727,55 +699,55 @@ func (ui *UI) layoutAppTabStrip(
 				tabW = plan.widths[planIdx]
 			}
 			if items[idx].active {
-				geometry.activeMinX = x
-				geometry.activeMaxX = x + tabW
-				geometry.activeVisible = true
+				strip.ActiveFrom = x
+				strip.ActiveTo = x + tabW
+				strip.ActiveVisible = true
 			}
 			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return fixedWidth(gtx, tabW, func(gtx layout.Context) layout.Dimensions {
-					return ui.layoutTabStripTab(th, gtx, items[idx], &(*tabClicks)[idx], &(*closeClicks)[idx], idx, len(items) > 1, style)
+				return kit.FixedWidth(gtx, tabW, func(gtx layout.Context) layout.Dimensions {
+					return ui.layoutTabStripTab(th, gtx, items[idx], &strip.Tabs[idx], &strip.Closes[idx], idx, len(items) > 1, style)
 				})
 			}))
 			x += tabW
 			if i < plan.end-1 || plan.overflow {
 				children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return ui.layoutTabStripSeparatorStyle(gtx, style.open)
+					return layoutTabStripSeparator(gtx, style)
 				}))
 				x += tabStripSeparatorWidth(gtx)
 			}
 		}
 		if plan.overflow {
 			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return ui.layoutTabStripButton(th, gtx, nextClick, uitheme.ChevronRightIcon(), plan.end < len(items))
+				return ui.layoutTabStripButton(gtx, style.inks, &strip.Next, uitheme.ChevronRightIcon(), plan.end < len(items))
 			}))
 			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return ui.layoutTabStripSeparatorStyle(gtx, style.open)
+				return layoutTabStripSeparator(gtx, style)
 			}))
 			x += controlW + tabStripSeparatorWidth(gtx)
 		} else if len(items) > 0 {
 			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return ui.layoutTabStripSeparatorStyle(gtx, style.open)
+				return layoutTabStripSeparator(gtx, style)
 			}))
 			x += tabStripSeparatorWidth(gtx)
 		}
 		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return ui.layoutTabStripButton(th, gtx, addClick, uitheme.AddIcon(), true)
+			return ui.layoutTabStripButton(gtx, style.inks, &strip.Add, uitheme.AddIcon(), true)
 		}))
 		return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx, children...)
 	})
-	return actions, dims, geometry
+	return actions, dims
 }
 
 func (ui *UI) layoutTabStripTab(th *material.Theme, gtx layout.Context, item appTabItem, click, closeClick *widget.Clickable, idx int, closable bool, style appTabStripStyle) layout.Dimensions {
 	return click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		pointer.CursorPointer.Add(gtx.Ops)
-		bg, fg := ui.tabStripColors(item.active, click.Hovered(), idx)
+		bg, fg := ui.tabStripColors(style.inks, item.active, click.Hovered(), idx)
 		if style.open && item.active {
 			bg = style.activeBackground
 		}
 		focusColor := style.keyboardFocus
 		if focusColor.A == 0 {
-			focusColor = ui.tabStripAccentColor(idx)
+			focusColor = ui.tabStripAccentColor(style.inks)
 		}
 		if item.keyboardFocused {
 			fg = focusColor
@@ -788,7 +760,7 @@ func (ui *UI) layoutTabStripTab(th *material.Theme, gtx layout.Context, item app
 			if h < 1 {
 				h = gtx.Dp(unit.Dp(tabStripHeightDp))
 			}
-			paint.FillShape(gtx.Ops, ui.tabStripAccentColor(idx), clip.Rect(image.Rect(0, h-1, gtx.Constraints.Max.X, h)).Op())
+			paint.FillShape(gtx.Ops, ui.tabStripAccentColor(style.inks), clip.Rect(image.Rect(0, h-1, gtx.Constraints.Max.X, h)).Op())
 		}
 		rightPad := unit.Dp(2)
 		if !closable {
@@ -800,7 +772,7 @@ func (ui *UI) layoutTabStripTab(th *material.Theme, gtx layout.Context, item app
 					if item.remoteKey == "" {
 						return layout.Dimensions{}
 					}
-					return ui.layoutRemoteTabIndicator(th, gtx, item)
+					return ui.layoutRemoteTabIndicator(th, gtx, item, style.inks.PaneBg)
 				}),
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 					lbl := material.Body2(th, item.title)
@@ -811,23 +783,23 @@ func (ui *UI) layoutTabStripTab(th *material.Theme, gtx layout.Context, item app
 					lbl.MaxLines = 1
 					lbl.Truncator = ".."
 					lbl.Alignment = text.Middle
-					return layoutVCenteredLabel(gtx, lbl)
+					return kit.CenteredLabel(gtx, lbl)
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					if !closable {
 						return layout.Dimensions{}
 					}
-					return fixedWidth(gtx, gtx.Dp(unit.Dp(tabStripCloseWidthDp)), func(gtx layout.Context) layout.Dimensions {
+					return kit.FixedWidth(gtx, gtx.Dp(unit.Dp(tabStripCloseWidthDp)), func(gtx layout.Context) layout.Dimensions {
 						return closeClick.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 							pointer.CursorPointer.Add(gtx.Ops)
-							ui.drawTabStripCloseSpot(gtx, closeClick.Hovered() || closeClick.Pressed())
-							iconColor := ui.tabStripCloseColor(fg, closeClick.Hovered())
+							drawTabStripCloseSpot(gtx, style.inks, closeClick.Hovered() || closeClick.Pressed())
+							iconColor := ui.tabStripCloseColor(style.inks, fg, closeClick.Hovered())
 							return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 								size := gtx.Dp(unit.Dp(9))
 								if size < 7 {
 									size = 7
 								}
-								drawTabCloseIcon(gtx, size, iconColor)
+								kit.Cross(gtx, size, iconColor)
 								return layout.Dimensions{Size: image.Pt(size, size)}
 							})
 						})
@@ -847,86 +819,35 @@ func (ui *UI) layoutTabStripTab(th *material.Theme, gtx layout.Context, item app
 	})
 }
 
-func (ui *UI) drawTabStripCloseSpot(gtx layout.Context, highlighted bool) {
+func drawTabStripCloseSpot(gtx layout.Context, palette tabStripInks, highlighted bool) {
 	size := gtx.Constraints.Max
 	if size.X <= 0 || size.Y <= 0 {
 		return
 	}
-	palette := filePanePaletteFromConfig(ui.fmCfg)
-	bg := mixNRGBA(palette.PaneBg, color.NRGBA{R: 82, G: 88, B: 104, A: 255}, 0.52)
+	bg := kit.Mix(palette.PaneBg, color.NRGBA{R: 82, G: 88, B: 104, A: 255}, 0.52)
 	bg.A = 54
 	if highlighted {
-		bg = mixNRGBA(palette.PaneBg, color.NRGBA{R: 136, G: 55, B: 72, A: 255}, 0.76)
+		bg = kit.Mix(palette.PaneBg, kit.Colors().DangerPressed, 0.76)
 		bg.A = 230
 	}
 	paint.FillShape(gtx.Ops, bg, clip.Rect(image.Rectangle{Max: size}).Op())
-	separator := ui.tabStripSeparatorColor()
+	separator := tabStripSeparatorColor(palette)
 	separator.A = 96
 	paint.FillShape(gtx.Ops, separator, clip.Rect(image.Rect(0, size.Y/4, 1, size.Y-size.Y/4)).Op())
 	if !highlighted {
 		return
 	}
-	accent := color.NRGBA{R: 255, G: 126, B: 142, A: 232}
+	accent := kit.Colors().DangerLine
 	paint.FillShape(gtx.Ops, accent, clip.Rect(image.Rect(0, size.Y-1, size.X, size.Y)).Op())
 }
 
-func (ui *UI) layoutFlatCloseButton(gtx layout.Context, click *widget.Clickable, disabled bool) layout.Dimensions {
-	return ui.layoutFlatCloseButtonState(gtx, click, disabled, false)
-}
-
-func (ui *UI) layoutFlatCloseButtonState(gtx layout.Context, click *widget.Clickable, disabled, focused bool) layout.Dimensions {
-	if click == nil {
-		return layout.Dimensions{}
-	}
-	buttonW := gtx.Dp(unit.Dp(20))
-	buttonH := gtx.Dp(unit.Dp(18))
-	if buttonW < 16 {
-		buttonW = 16
-	}
-	if buttonH < 16 {
-		buttonH = 16
-	}
-	return fixedWidth(gtx, buttonW, func(gtx layout.Context) layout.Dimensions {
-		return fixedHeight(gtx, buttonH, func(gtx layout.Context) layout.Dimensions {
-			return click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				if !disabled {
-					pointer.CursorPointer.Add(gtx.Ops)
-				}
-				highlighted := !disabled && (click.Hovered() || click.Pressed())
-				ui.drawTabStripCloseSpot(gtx, highlighted)
-				if focused && !disabled && !highlighted {
-					h := gtx.Dp(unit.Dp(2))
-					if h < 1 {
-						h = 1
-					}
-					focusColor := ui.tabStripAccentColor(0)
-					focusColor.A = 190
-					paint.FillShape(gtx.Ops, focusColor, clip.Rect(image.Rect(0, buttonH-h, buttonW, buttonH)).Op())
-				}
-				iconColor := ui.tabStripCloseColor(tabStripInactiveColor(), highlighted)
-				if disabled {
-					iconColor.A = 72
-				}
-				return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					size := gtx.Dp(unit.Dp(9))
-					if size < 7 {
-						size = 7
-					}
-					drawTabCloseIcon(gtx, size, iconColor)
-					return layout.Dimensions{Size: image.Pt(size, size)}
-				})
-			})
-		})
-	})
-}
-
-func (ui *UI) layoutTabStripButton(_ *material.Theme, gtx layout.Context, click *widget.Clickable, icon *widget.Icon, enabled bool) layout.Dimensions {
-	return fixedWidth(gtx, tabStripControlWidth(gtx), func(gtx layout.Context) layout.Dimensions {
+func (ui *UI) layoutTabStripButton(gtx layout.Context, inks tabStripInks, click *widget.Clickable, icon *widget.Icon, enabled bool) layout.Dimensions {
+	return kit.FixedWidth(gtx, tabStripControlWidth(gtx), func(gtx layout.Context) layout.Dimensions {
 		return click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			if enabled {
 				pointer.CursorPointer.Add(gtx.Ops)
 			}
-			bg, fg := ui.tabStripButtonColors(enabled, click.Hovered())
+			bg, fg := ui.tabStripButtonColors(inks, enabled, click.Hovered())
 			if bg.A != 0 {
 				paint.FillShape(gtx.Ops, bg, clip.Rect(image.Rectangle{Max: gtx.Constraints.Max}).Op())
 			}
@@ -946,7 +867,7 @@ func (ui *UI) layoutTabStripButton(_ *material.Theme, gtx layout.Context, click 
 	})
 }
 
-func (ui *UI) layoutTabStripSeparatorStyle(gtx layout.Context, fullHeight bool) layout.Dimensions {
+func layoutTabStripSeparator(gtx layout.Context, style appTabStripStyle) layout.Dimensions {
 	w := tabStripSeparatorWidth(gtx)
 	h := gtx.Constraints.Max.Y
 	if h < 1 {
@@ -954,83 +875,85 @@ func (ui *UI) layoutTabStripSeparatorStyle(gtx layout.Context, fullHeight bool) 
 	}
 	lineH := h
 	y0 := 0
-	if !fullHeight {
+	if !style.open {
 		lineH = h - gtx.Dp(unit.Dp(7))
 		if lineH < h/2 {
 			lineH = h / 2
 		}
 		y0 = (h - lineH) / 2
 	}
-	paint.FillShape(gtx.Ops, ui.tabStripSeparatorColor(), clip.Rect(image.Rect(0, y0, w, y0+lineH)).Op())
+	paint.FillShape(gtx.Ops, tabStripSeparatorColor(style.inks), clip.Rect(image.Rect(0, y0, w, y0+lineH)).Op())
 	return layout.Dimensions{Size: image.Pt(w, h)}
 }
 
-func drawTabCloseIcon(gtx layout.Context, size int, c color.NRGBA) {
-	if size < 1 || c.A == 0 {
-		return
-	}
-	pad := float32(size) * 0.24
-	max := float32(size) - pad
-	width := float32(gtx.Dp(unit.Dp(1)))
-	if width < 1 {
-		width = 1
-	}
-	var p clip.Path
-	p.Begin(gtx.Ops)
-	p.MoveTo(f32.Pt(pad, pad))
-	p.LineTo(f32.Pt(max, max))
-	p.MoveTo(f32.Pt(max, pad))
-	p.LineTo(f32.Pt(pad, max))
-	paint.FillShape(gtx.Ops, c, clip.Stroke{Path: p.End(), Width: width}.Op())
+// tabStripInks are the colours that a strip of tabs is drawn with.
+type tabStripInks struct {
+	filePanePalette
+	Quiet color.NRGBA
 }
 
-func (ui *UI) tabStripColors(active, hovered bool, idx int) (bg, fg color.NRGBA) {
-	palette := filePanePaletteFromConfig(ui.fmCfg)
+func (ui *UI) tabStripInks() tabStripInks {
+	return tabStripInks{filePanePaletteFromConfig(ui.fmCfg), tabStripInactiveColor()}
+}
+
+// terminalTabStripInks are the colours of the tabs above a terminal, which is
+// dark in every theme. They are those of the panes unless the panes are light.
+func (ui *UI) terminalTabStripInks() tabStripInks {
+	inks, terminal := ui.tabStripInks(), kit.Colors().Terminal
+	if kit.Contrast(inks.PaneFg, terminal.Background) >= 4.5 {
+		return inks
+	}
+	inks.PaneBg, inks.PaneFg = terminal.Background, terminal.Text
+	inks.CurrentDirBg, inks.CurrentDirFg = terminal.Background, terminal.Text
+	inks.HoverBg, inks.HoverFg = kit.Mix(terminal.Background, terminal.Text, 0.16), terminal.Text
+	inks.Quiet = kit.Quiet(terminal.Text, terminal.Background, 0.34)
+	return inks
+}
+
+func (ui *UI) tabStripColors(palette tabStripInks, active, hovered bool, idx int) (bg, fg color.NRGBA) {
 	bg = color.NRGBA{}
-	accent := ui.tabStripAccentColor(idx)
+	accent := ui.tabStripAccentColor(palette)
 	if active {
 		fg = bestContrastColor(palette.PaneBg, accent, palette.CurrentDirFg, palette.HoverFg, color.NRGBA{R: 248, G: 250, B: 255, A: 255})
 		fg.A = 255
 		return bg, fg
 	}
 	if hovered {
-		bg = mixNRGBA(palette.PaneBg, palette.HoverBg, 0.7)
+		bg = kit.Mix(palette.PaneBg, palette.HoverBg, 0.7)
 		bg.A = 150
 		fg = bestContrastColor(bg, palette.HoverFg, palette.CurrentDirFg, accent, color.NRGBA{R: 232, G: 236, B: 244, A: 255})
 		fg.A = 245
 		return bg, fg
 	}
 	if c, ok := tabColorFromConfig(ui.fmCfg, true, idx); ok {
-		base := tabStripInactiveColor()
-		c = mixNRGBA(base, c, 0.34)
+		c = kit.Mix(palette.Quiet, c, 0.34)
 		c.A = 206
-		return bg, c
+		return bg, kit.Readable(c, palette.PaneBg, 4.5)
 	}
-	return bg, tabStripInactiveColor()
+	return bg, palette.Quiet
 }
 
-func (ui *UI) tabStripButtonColors(enabled, hovered bool) (bg, fg color.NRGBA) {
-	palette := filePanePaletteFromConfig(ui.fmCfg)
+func (ui *UI) tabStripButtonColors(palette tabStripInks, enabled, hovered bool) (bg, fg color.NRGBA) {
 	bg = color.NRGBA{}
-	fg = tabStripInactiveColor()
+	fg = palette.Quiet
 	if !enabled {
-		fg = mixNRGBA(palette.PaneFg, palette.PaneBg, 0.72)
+		fg = kit.Mix(palette.PaneFg, palette.PaneBg, 0.72)
 		fg.A = 72
 		return bg, fg
 	}
 	if enabled {
-		fg = mixNRGBA(fg, ui.tabStripAccentColor(0), 0.25)
+		fg = kit.Mix(fg, ui.tabStripAccentColor(palette), 0.25)
 		fg.A = 214
 	}
 	if enabled && hovered {
-		bg = mixNRGBA(palette.PaneBg, palette.HoverBg, 0.64)
+		bg = kit.Mix(palette.PaneBg, palette.HoverBg, 0.64)
 		bg.A = 116
-		fg = ui.tabStripAccentColor(0)
+		fg = ui.tabStripAccentColor(palette)
 	}
 	return bg, fg
 }
 
-func (ui *UI) tabStripCloseColor(base color.NRGBA, hovered bool) color.NRGBA {
+func (ui *UI) tabStripCloseColor(palette tabStripInks, base color.NRGBA, hovered bool) color.NRGBA {
 	if !hovered {
 		out := base
 		if out.A < 188 {
@@ -1038,12 +961,10 @@ func (ui *UI) tabStripCloseColor(base color.NRGBA, hovered bool) color.NRGBA {
 		}
 		return out
 	}
-	palette := filePanePaletteFromConfig(ui.fmCfg)
-	return bestContrastColor(palette.PaneBg, color.NRGBA{R: 255, G: 154, B: 154, A: 255}, ui.tabStripAccentColor(0), palette.HoverFg)
+	return bestContrastColor(palette.PaneBg, kit.Colors().Error, ui.tabStripAccentColor(palette), palette.HoverFg)
 }
 
-func (ui *UI) tabStripAccentColor(idx int) color.NRGBA {
-	palette := filePanePaletteFromConfig(ui.fmCfg)
+func (ui *UI) tabStripAccentColor(palette tabStripInks) color.NRGBA {
 	if c, ok := tabActiveColorFromConfig(ui.fmCfg); ok {
 		return c
 	}
@@ -1075,22 +996,10 @@ func remoteHostAccentForBackground(identity string, bg color.NRGBA) color.NRGBA 
 		hash *= 16777619
 	}
 	accent := colors[int(hash%uint32(len(colors)))]
-	if contrastScore(bg, accent) < 2.1 {
-		if relativeLuminance(bg) >= 0.42 {
-			accent = mixNRGBA(accent, color.NRGBA{A: 255}, 0.38)
-		} else {
-			accent = mixNRGBA(accent, color.NRGBA{R: 255, G: 255, B: 255, A: 255}, 0.42)
-		}
-	}
-	accent.A = 255
-	return accent
+	return kit.Readable(accent, bg, 3)
 }
 
-func (ui *UI) layoutRemoteIndicator(gtx layout.Context, identity string, alpha float32) layout.Dimensions {
-	return ui.layoutRemoteIndicatorOn(gtx, identity, alpha, filePanePaletteFromConfig(ui.fmCfg).PaneBg)
-}
-
-func (ui *UI) layoutRemoteTabIndicator(th *material.Theme, gtx layout.Context, item appTabItem) layout.Dimensions {
+func (ui *UI) layoutRemoteTabIndicator(th *material.Theme, gtx layout.Context, item appTabItem, surface color.NRGBA) layout.Dimensions {
 	state := item.remote
 	if state != nil {
 		for {
@@ -1110,7 +1019,7 @@ func (ui *UI) layoutRemoteTabIndicator(th *material.Theme, gtx layout.Context, i
 			}
 		}
 	}
-	dims := ui.layoutRemoteIndicator(gtx, item.remoteKey, 1)
+	dims := ui.layoutRemoteIndicatorOn(gtx, item.remoteKey, 1, surface)
 	if state != nil {
 		area := clip.Rect(image.Rectangle{Max: dims.Size}).Push(gtx.Ops)
 		pass := pointer.PassOp{}.Push(gtx.Ops)
@@ -1141,7 +1050,7 @@ func (ui *UI) deferRemoteTabTooltip(th *material.Theme, gtx layout.Context, indi
 
 func (ui *UI) layoutRemoteTabTooltip(th *material.Theme, gtx layout.Context, tip string) layout.Dimensions {
 	theme := ui.filePanePopupTheme()
-	return fillRoundedBox(gtx, gtx.Dp(unit.Dp(4)), theme.Bg, theme.Border, func(gtx layout.Context) layout.Dimensions {
+	return kit.FillRounded(gtx, gtx.Dp(unit.Dp(4)), theme.Bg, theme.Border, func(gtx layout.Context) layout.Dimensions {
 		return layout.Inset{Left: unit.Dp(7), Right: unit.Dp(7), Top: unit.Dp(4), Bottom: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			lbl := material.Caption(th, tip)
 			lbl.Font.Typeface = ui.interfaceTypeface()
@@ -1162,9 +1071,9 @@ func (ui *UI) layoutRemoteIndicatorOn(gtx layout.Context, identity string, alpha
 	if size < 6 {
 		size = 6
 	}
-	return fixedWidth(gtx, w, func(gtx layout.Context) layout.Dimensions {
+	return kit.FixedWidth(gtx, w, func(gtx layout.Context) layout.Dimensions {
 		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			c := scaleColorAlpha(remoteHostAccentForBackground(identity, bg), alpha)
+			c := kit.Fade(remoteHostAccentForBackground(identity, bg), alpha)
 			stroke := float32(gtx.Dp(unit.Dp(1)))
 			if stroke < 1 {
 				stroke = 1
@@ -1185,15 +1094,14 @@ func (ui *UI) layoutRemoteIndicatorOn(gtx layout.Context, identity string, alpha
 	})
 }
 
-func (ui *UI) tabStripSeparatorColor() color.NRGBA {
-	palette := filePanePaletteFromConfig(ui.fmCfg)
-	c := mixNRGBA(palette.PaneFg, palette.PaneBg, 0.62)
+func tabStripSeparatorColor(palette tabStripInks) color.NRGBA {
+	c := kit.Mix(palette.PaneFg, palette.PaneBg, 0.62)
 	c.A = 72
 	return c
 }
 
 func tabStripInactiveColor() color.NRGBA {
-	return color.NRGBA{R: 176, G: 182, B: 194, A: 206}
+	return kit.WithAlpha(kit.Colors().TextMuted, 206)
 }
 
 func tabColorFromConfig(cfg *fm.Config, alternating bool, idx int) (color.NRGBA, bool) {
@@ -1499,7 +1407,7 @@ func tabStripTitleTextWidth(th *material.Theme, gtx layout.Context, face font.Ty
 	lbl.TextSize = size
 	lbl.MaxLines = 1
 	lbl.Truncator = ""
-	return measureLabelUnconstrained(gtx, lbl).Size.X
+	return kit.MeasureLabel(gtx, lbl).Size.X
 }
 
 func (ui *UI) tabStripTypeface() font.Typeface {
@@ -1632,20 +1540,6 @@ func wrappedTabIndex(idx, step, n int) int {
 	return next
 }
 
-func tabScrollToActive(scroll, active int) int {
-	if active < 0 {
-		return 0
-	}
-	return active
-}
-
-func tabScrollAfterClose(scroll, closed, count int) int {
-	if closed >= 0 && scroll > closed {
-		scroll--
-	}
-	return clampTabScrollAnchor(scroll, count)
-}
-
 func filePaneTabTitle(pane *filePaneState) string {
 	if pane == nil {
 		return "tab"
@@ -1704,8 +1598,8 @@ func terminalTabTitle(st *terminalSession) string {
 		return "terminal"
 	}
 	if loc, ok := st.osc7Location(); ok && strings.TrimSpace(loc.Dir) != "" {
-		if terminalOSC7HostIsLocal(loc.Host) {
-			return terminalDirTitle(terminalOSC7LocalDir(loc.Dir))
+		if shells.IsLocalHost(loc.Host) {
+			return terminalDirTitle(shells.LocalDir(loc.Dir))
 		}
 		base := path.Base(path.Clean(loc.Dir))
 		if base == "." || base == "/" {
@@ -1728,11 +1622,11 @@ func terminalTabTitle(st *terminalSession) string {
 func terminalTabItem(st *terminalSession, cfg *fm.Config) appTabItem {
 	item := appTabItem{title: terminalTabTitle(st)}
 	loc, ok := st.osc7Location()
-	if !ok || terminalOSC7HostIsLocal(loc.Host) {
+	if !ok || shells.IsLocalHost(loc.Host) {
 		return item
 	}
-	host := terminalOSC7DisplayHost(loc)
-	if setup, found, ambiguous := findSSHSetupForTerminalOSC7(cfg, loc); found && !ambiguous {
+	host := shells.DisplayHost(loc)
+	if setup, found, ambiguous := shells.SetupForLocation(cfg, loc); found && !ambiguous {
 		item.remoteKey = sshSetupIdentity(setup)
 		item.remoteTip = sshSetupRemoteTooltip(setup)
 	} else {

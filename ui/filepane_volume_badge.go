@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hexone/ui/kit"
 	"hexone/ui/platform"
 	"image"
 	"image/color"
@@ -961,7 +962,7 @@ func (ui *UI) layoutFilePaneVolumeBadge(th *material.Theme, gtx layout.Context, 
 	m := op.Record(gtx.Ops)
 	badgeGtx := gtx
 	badgeGtx.Constraints.Min = image.Point{}
-	dims := fixedWidth(badgeGtx, width, func(gtx layout.Context) layout.Dimensions {
+	dims := kit.FixedWidth(badgeGtx, width, func(gtx layout.Context) layout.Dimensions {
 		return layoutFilePaneAttachedBadge(gtx, bg, border, attachedLeft, func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{
 				Left:   filePaneVolumeBadgePaddingX,
@@ -1031,7 +1032,7 @@ func (ui *UI) measureFilePaneVolumeBadgeWidth(th *material.Theme, gtx layout.Con
 	lbl := ui.filePaneVolumeBadgeTextStyle(th, label)
 	lbl.Truncator = ""
 
-	width := measureLabelUnconstrained(gtx, lbl).Size.X
+	width := kit.MeasureLabel(gtx, lbl).Size.X
 	width += gtx.Dp(filePaneVolumeBadgePaddingX + filePaneVolumeBadgePaddingX + filePaneVolumeBadgeWidthSlack)
 	minWidth := gtx.Dp(unit.Dp(84))
 	if width < minWidth {
@@ -1048,8 +1049,8 @@ func filePaneVolumeBadgeColors(palette filePanePalette) (bg, border, text color.
 	if text.A == 0 {
 		text = color.NRGBA{R: 242, G: 246, B: 250, A: 255}
 	}
-	border = mixNRGBA(text, bg, 0.38)
-	if contrastScore(bg, border) < 1.22 {
+	border = kit.Mix(text, bg, 0.38)
+	if kit.Contrast(bg, border) < 1.22 {
 		border = text
 	}
 	border.A = 168

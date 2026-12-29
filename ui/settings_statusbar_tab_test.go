@@ -4,6 +4,7 @@
 package ui
 
 import (
+	"hexone/ui/kit"
 	"image"
 	"slices"
 	"strings"
@@ -298,7 +299,7 @@ func settingsStatusBarPreviewStripTop(ui *UI, th *material.Theme, gtx layout.Con
 	probe.TextSize = scaleThemeFontSize(th, 11)
 	probe.MaxLines = 1
 	probe.Truncator = ""
-	stripH := measureLabelUnconstrained(gtx, probe).Size.Y + 2*gtx.Dp(unit.Dp(4))
+	stripH := kit.MeasureLabel(gtx, probe).Size.Y + 2*gtx.Dp(unit.Dp(4))
 	return gtx.Dp(settingsPanePreviewFrameHeightDp) - stripH
 }
 

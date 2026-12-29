@@ -5,6 +5,7 @@ package ui
 
 import (
 	"hexone/fm"
+	"hexone/ui/kit"
 	"image"
 	"image/color"
 	"strings"
@@ -61,9 +62,9 @@ func layoutCompactFindDockedPreview(th *material.Theme, gtx layout.Context, them
 		return layout.Dimensions{}
 	}
 	height := compactFindPreviewHeight(gtx, preview)
-	return fixedHeight(gtx, height, func(gtx layout.Context) layout.Dimensions {
-		previewBG := mixNRGBA(theme.PanelBg, theme.Backdrop, 0.08)
-		return fillBgExact(gtx, previewBG, func(gtx layout.Context) layout.Dimensions {
+	return kit.FixedHeight(gtx, height, func(gtx layout.Context) layout.Dimensions {
+		previewBG := kit.Mix(theme.PanelBg, theme.Backdrop, 0.08)
+		return kit.Fill(gtx, previewBG, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return layoutCompactFindPreviewDivider(gtx, theme)
@@ -74,7 +75,7 @@ func layoutCompactFindDockedPreview(th *material.Theme, gtx layout.Context, them
 					for index, line := range preview.Lines {
 						index, line := index, line
 						children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return fixedHeight(gtx, gtx.Dp(unit.Dp(compactFindPreviewRowDp)), func(gtx layout.Context) layout.Dimensions {
+							return kit.FixedHeight(gtx, gtx.Dp(unit.Dp(compactFindPreviewRowDp)), func(gtx layout.Context) layout.Dimensions {
 								return layout.Inset{Right: unit.Dp(7)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 									return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
 										layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -82,8 +83,8 @@ func layoutCompactFindDockedPreview(th *material.Theme, gtx layout.Context, them
 											if index == preview.Focus {
 												indicator = theme.StatusAccent
 											}
-											return fixedWidth(gtx, gtx.Dp(unit.Dp(2)), func(gtx layout.Context) layout.Dimensions {
-												return fillBgExact(gtx, indicator, func(gtx layout.Context) layout.Dimensions {
+											return kit.FixedWidth(gtx, gtx.Dp(unit.Dp(2)), func(gtx layout.Context) layout.Dimensions {
+												return kit.Fill(gtx, indicator, func(gtx layout.Context) layout.Dimensions {
 													return layout.Dimensions{Size: gtx.Constraints.Max}
 												})
 											})
@@ -99,7 +100,7 @@ func layoutCompactFindDockedPreview(th *material.Theme, gtx layout.Context, them
 											label.Color = theme.HeaderText
 											label.MaxLines = 1
 											label.Truncator = "…"
-											return layoutVCenteredLabel(gtx, label)
+											return kit.CenteredLabel(gtx, label)
 										}),
 									)
 								})
@@ -125,13 +126,13 @@ func layoutCompactFindHighlightedText(th *material.Theme, gtx layout.Context, th
 		label.Color = theme.HeaderText
 		label.MaxLines = 1
 		label.Truncator = "…"
-		return layoutVCenteredLabel(gtx, label)
+		return kit.CenteredLabel(gtx, label)
 	}
 	highlight.End = min(highlight.End, len(value))
 	parts := []string{value[:highlight.Start], value[highlight.Start:highlight.End], value[highlight.End:]}
-	contextColor := mixNRGBA(theme.HeaderText, theme.PanelBg, 0.28)
+	contextColor := kit.Mix(theme.HeaderText, theme.PanelBg, 0.28)
 	contextColor.A = theme.HeaderText.A
-	matchColor := mixNRGBA(theme.HeaderText, contrastTextColor(theme.PanelBg), 0.72)
+	matchColor := kit.Mix(theme.HeaderText, contrastTextColor(theme.PanelBg), 0.72)
 	matchColor.A = 0xFF
 	makeLabel := func(text string, hit bool) layout.Widget {
 		return func(gtx layout.Context) layout.Dimensions {
@@ -145,11 +146,11 @@ func layoutCompactFindHighlightedText(th *material.Theme, gtx layout.Context, th
 			label.MaxLines = 1
 			label.Truncator = "…"
 			if !hit {
-				return layoutVCenteredLabel(gtx, label)
+				return kit.CenteredLabel(gtx, label)
 			}
 			label.Font.Weight = font.Bold
 			label.Color = matchColor
-			return layoutVCenteredLabel(gtx, label)
+			return kit.CenteredLabel(gtx, label)
 		}
 	}
 	return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
@@ -297,7 +298,7 @@ func layoutCompactFindCursor(th *material.Theme, gtx layout.Context, typeface fo
 	if animating {
 		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(16 * time.Millisecond)})
 	}
-	return fixedWidth(gtx, gtx.Dp(unit.Dp(12)), func(gtx layout.Context) layout.Dimensions {
+	return kit.FixedWidth(gtx, gtx.Dp(unit.Dp(12)), func(gtx layout.Context) layout.Dimensions {
 		if alpha == 0 {
 			return layout.Dimensions{Size: gtx.Constraints.Min}
 		}
@@ -308,7 +309,7 @@ func layoutCompactFindCursor(th *material.Theme, gtx layout.Context, typeface fo
 		label.Color = base
 		label.Color.A = uint8(uint16(label.Color.A) * uint16(alpha) / 255)
 		offset := op.Offset(image.Pt(0, offsetY)).Push(gtx.Ops)
-		dims := layoutVCenteredLabel(gtx, label)
+		dims := kit.CenteredLabel(gtx, label)
 		offset.Pop()
 		return dims
 	})
@@ -327,7 +328,7 @@ func layoutCompactFindPreviewDivider(gtx layout.Context, theme fileViewerTheme) 
 		height = 1
 	}
 	width := gtx.Constraints.Max.X
-	line := mixNRGBA(theme.Divider, theme.StatusAccent, 0.28)
+	line := kit.Mix(theme.Divider, theme.StatusAccent, 0.28)
 	line.A = 188
 	dash := gtx.Dp(unit.Dp(5))
 	gap := gtx.Dp(unit.Dp(3))
@@ -342,4 +343,14 @@ func layoutCompactFindPreviewDivider(gtx layout.Context, theme fileViewerTheme) 
 		paint.FillShape(gtx.Ops, line, clip.Rect(image.Rect(x, 0, end, height)).Op())
 	}
 	return layout.Dimensions{Size: image.Pt(width, height)}
+}
+
+// findBarBg is the surface of the find bars of the viewer and the terminal.
+func findBarBg(theme fileViewerTheme) color.NRGBA {
+	return kit.WithAlpha(kit.Mix(theme.PanelBg, theme.HeaderBg, 0.24), 255)
+}
+
+// findPreviewBg is the surface of the list of matches below them.
+func findPreviewBg(theme fileViewerTheme) color.NRGBA {
+	return kit.WithAlpha(kit.Mix(theme.PanelBg, theme.HeaderBg, 0.18), 255)
 }

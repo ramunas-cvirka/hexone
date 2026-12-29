@@ -20,7 +20,12 @@ plus a set of small focused packages for everything that is not drawing.
 
 ```
 cmd/hexone      main(), window creation, native input hooks
-  └── ui/       ~90k lines: every screen, every widget, every interaction
+  └── ui/       ~77k lines: the window, file panes, viewer, terminal, settings
+        ├── ui/kit/      colors, dialogs, buttons, tabs, fields, scrolling
+        ├── ui/analyzer/ the protocol analyzer
+        ├── ui/httpview/ the HTTP client
+        ├── ui/highlight/, ui/markdown/, ui/term/   parts of viewer and terminal
+        ├── shells/      starting shells, finding where one is
         ├── fm/          config + session model (YAML on disk)
         ├── filesys/     listing, copy, delete, trash, archives, SFTP listing
         ├── httpclient/  HTTP request model, execution, collection persistence
@@ -141,24 +146,34 @@ on its own timer and asks for a frame only when something changed.
 
 ### `ui/` — everything visual
 
-81 files. The prefix of a filename is its feature cluster; that is the fastest
+88 files. The prefix of a filename is its feature cluster; that is the fastest
 way to navigate. Paths in this table are relative to `ui/`.
 
 | Cluster | Files | What it owns |
 | --- | --- | --- |
-| **Root layout** | `layout.go`, `function_bar.go`, `segmented_tabs.go`, `session.go` | `UI` struct, frame root, tab switching, F1–F12 bar |
+| **Root layout** | `layout.go`, `function_bar.go`, `session.go` | `UI` struct, frame root, tab switching, F1–F12 bar |
 | **File manager** | `filemanager*.go`, `filepane_*.go`, `pane_tabs.go`, `filekeys.go` | Panes, listing, selection, sorting, tabs, context menus |
 | **File operations** | `filecopy*.go`, `filemove.go`, `filedelete.go`, `filecreate.go`, `fileperm.go`, `fileop_*.go`, `multi_rename.go`, `archive_extract.go` | Copy/move/delete dialogs, progress, conflict resolution |
 | **Viewer** | `fileviewer*.go` (20 files) | F3/F4 viewer: text, hex, markdown, images, PDF, editing |
-| **Terminal** | `terminal*.go` | PTY drawer, tabs, snippets, find |
+| **Terminal** | `terminal*.go` | PTY drawer, tabs, snippets, find; `terminal_select.go`, `terminal_menu.go` and `terminal_panes.go` (going to a pane's folder and back) |
 | **Settings** | `settings_*.go` | The settings modal (`settings_modal.go` is the largest file in the repo) |
 | **SSH** | `ssh_*.go` | Connection modal, OpenSSH config parsing, remote sessions |
-| **HTTP client** | `http_client.go`, `http_credentials.go` | Collections, requests, environments |
-| **Protocol analyzer** | `protocol_analyzer.go` | Decoding UI over the `protocols` package |
-| **Shared widgets** | `dialog_*.go`, `checkbox_style.go`, `label_layout.go`, `find_surface.go` | Reusable styling and dialog chrome |
+| **Tools** | `http_client.go`, `layout.go` (`toolHost`) | What ties `ui/httpview` and `ui/analyzer` to the window: focus, credentials, tab strip |
+| **Shared widgets** | `kit_style.go`, `dialog_*.go`, `checkbox_style.go`, `find_surface.go` | Styling that needs the config, on top of `ui/kit` |
 
-Sub-packages:
+Sub-packages. None of them may import `ui`:
 
+- **`ui/kit/`** — the design kit. Every color of the interface comes from
+  `kit.Colors()`, which has one palette per theme (`palette.go`), and every
+  dialog, button, tab strip, field, choice and scrollbar is drawn here. Build new
+  screens from it, and don't write colors into screens: `palette_test.go` and
+  `ui/theme_contrast_test.go` check the contrast of every theme.
+- **`ui/analyzer/`**, **`ui/httpview/`** — whole tools. Each has a `View` with
+  `Layout(th, gtx, host)`; a `kit.Host` carries what it needs from the window.
+- **`ui/highlight/`** — syntax colors for source code and logs, as spans.
+- **`ui/markdown/`** — the Markdown preview.
+- **`ui/term/`** — the language of terminals: what keys, mouse and pasted text
+  send, and how line-drawing characters look.
 - **`ui/platform/`** — the per-OS shims (clipboard, drive enumeration, file
   clipboard, file associations, volume usage). Every file here has a
   `_windows` / `_darwin` / `_linux` / `_other` sibling. **Check all of them
@@ -172,6 +187,7 @@ Sub-packages:
 | --- | --- |
 | `fm` | Config and session model. `hexone.yaml` parsing, colour handling, filename-colouring rules, defaults, normalisation. |
 | `filesys` | Filesystem work with no UI: listings (local, SFTP, archive), copy, delete, trash. |
+| `shells` | The shells of each system: how to start them, their environment, and where one is, locally or over SSH. |
 | `httpclient` | Request model, execution, variable expansion, YAML collections, secret vault. |
 | `protocols` | Telematics protocol specs and packet decoding. Spec-driven from `protocols.yaml`. |
 | `appdata` | Per-OS config/session paths. Handles the MSIX `LocalState` case on Windows. |
@@ -189,10 +205,11 @@ Sub-packages:
 | File pane behaviour | `ui/filemanager.go` (state) and `ui/filemanager_layout.go` (drawing) |
 | Viewer text rendering | `ui/fileviewer_stream.go` — `streamOutputView` |
 | Viewer editing | `ui/fileviewer_virtual_edit.go` |
-| Syntax highlighting | `ui/fileviewer_syntax.go` (chroma) |
+| Syntax highlighting | `ui/highlight/syntax.go` (chroma) and `ui/highlight/log.go` |
+| A color, or a theme | `ui/kit/palette.go`; the defaults of pane and viewer colors are in `fm/config_themes.go` |
 | A config option | `fm/config.go` — add the field, a default, and normalisation; then wire the settings UI in `ui/settings_modal.go` |
 | Copy/move mechanics | `filesys/copy.go`; the dialog lives in `ui/filecopy.go` |
-| Terminal behaviour | `ui/terminal.go` |
+| Terminal behaviour | `ui/terminal.go`; keys and mouse in `ui/term`, shells in `shells` |
 | A new protocol | `protocols.yaml` first; `protocols/core.go` only if the spec format needs extending |
 
 ## Conventions and gotchas
@@ -203,8 +220,8 @@ Sub-packages:
 | --- | --- | --- |
 | `tab0` | Files | `layoutTab1()` in `filemanager_layout.go` |
 | `tab1` | Hex/ASCII | `layoutTab0()` in `hex_ascii.go` |
-| `tab2` | Protocol Analyzer | `layoutTab2()` in `protocol_analyzer.go` |
-| `tab3` | HTTP client | `layoutTab3()` in `http_client.go` |
+| `tab2` | Protocol Analyzer | `analyzer.View.Layout` in `ui/analyzer/` |
+| `tab3` | HTTP client | `httpview.View.Layout` in `ui/httpview/` |
 
 **The viewer holds text in two representations.** The read-only view shows
 *sanitized* text (tabs expanded to tab stops, control runes replaced); the

@@ -4,6 +4,7 @@
 package ui
 
 import (
+	"hexone/ui/kit"
 	"image"
 	"image/color"
 
@@ -83,47 +84,48 @@ func (ui *UI) layoutThemeCheckbox(th *material.Theme, gtx layout.Context, state 
 
 func (ui *UI) themeCheckboxColors(checked, hovered, focused, enabled bool) (boxBg, boxBorder, checkColor, labelColor, frameBg, frameBorder color.NRGBA) {
 	theme := ui.filePanePopupTheme()
-	boxBg = mixNRGBA(theme.Bg, theme.ButtonBg, 0.7)
+	boxBg = kit.Mix(theme.Bg, theme.ButtonBg, 0.7)
 	boxBg.A = 242
-	boxBorder = mixNRGBA(theme.Border, theme.Text, 0.14)
+	boxBorder = kit.Mix(theme.Border, theme.Text, 0.14)
 	boxBorder.A = 146
 	checkColor = theme.ActiveText
 	labelColor = theme.Text
 
 	if hovered {
-		boxBg = mixNRGBA(boxBg, theme.HoverBg, 0.34)
+		boxBg = kit.Mix(boxBg, theme.HoverBg, 0.34)
 		boxBg.A = 246
-		boxBorder = mixNRGBA(boxBorder, theme.HoverText, 0.2)
+		boxBorder = kit.Mix(boxBorder, theme.HoverText, 0.2)
 		boxBorder.A = 164
-		labelColor = mixNRGBA(theme.Text, theme.HoverText, 0.22)
+		labelColor = kit.Mix(theme.Text, theme.HoverText, 0.22)
 	}
 	if checked {
-		boxBg = mixNRGBA(theme.ButtonBg, theme.ActiveBg, 0.86)
+		boxBg = kit.Mix(theme.ButtonBg, theme.ActiveBg, 0.86)
 		boxBg.A = 250
-		boxBorder = mixNRGBA(theme.Border, theme.ActiveText, 0.24)
+		boxBorder = kit.Mix(theme.Border, theme.ActiveText, 0.24)
 		boxBorder.A = 176
-		labelColor = mixNRGBA(labelColor, theme.ActiveText, 0.16)
+		labelColor = kit.Mix(labelColor, theme.ActiveText, 0.16)
 	}
 	if focused {
-		frameBg = mixNRGBA(theme.Bg, theme.ActiveBg, 0.62)
+		frameBg = kit.Mix(theme.Bg, theme.ActiveBg, 0.62)
 		frameBg.A = 28
-		frameBorder = mixNRGBA(theme.Border, theme.ActiveText, 0.48)
+		frameBorder = kit.Mix(theme.Border, theme.ActiveText, 0.48)
 		frameBorder.A = 110
-		boxBg = mixNRGBA(boxBg, theme.ActiveBg, 0.26)
+		boxBg = kit.Mix(boxBg, theme.ActiveBg, 0.26)
 		boxBg.A = 248
-		boxBorder = mixNRGBA(boxBorder, theme.ActiveText, 0.42)
+		boxBorder = kit.Mix(boxBorder, theme.ActiveText, 0.42)
 		boxBorder.A = 212
-		labelColor = mixNRGBA(labelColor, theme.ActiveText, 0.34)
+		labelColor = kit.Mix(labelColor, theme.ActiveText, 0.34)
 	}
+	labelColor = kit.Readable(labelColor, kit.Over(kit.Over(kit.Colors().Window, kit.Colors().Dialog), frameBg), 7)
 	if !enabled {
-		boxBg = mixNRGBA(boxBg, theme.Bg, 0.46)
+		boxBg = kit.Mix(boxBg, theme.Bg, 0.46)
 		boxBg.A = 220
-		boxBorder = mixNRGBA(boxBorder, theme.Bg, 0.4)
+		boxBorder = kit.Mix(boxBorder, theme.Bg, 0.4)
 		boxBorder.A = 118
 		checkColor = theme.DisabledText
 		labelColor = theme.DisabledText
-		frameBg = mixNRGBA(frameBg, theme.Bg, 0.5)
-		frameBorder = mixNRGBA(frameBorder, theme.Bg, 0.5)
+		frameBg = kit.Mix(frameBg, theme.Bg, 0.5)
+		frameBorder = kit.Mix(frameBorder, theme.Bg, 0.5)
 	}
 	return boxBg, boxBorder, checkColor, labelColor, frameBg, frameBorder
 }

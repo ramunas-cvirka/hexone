@@ -6,22 +6,17 @@ package ui
 import (
 	"errors"
 	"hexone/fm"
-	"image"
-	"image/color"
+	"hexone/ui/kit"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
 	"time"
 
-	"gioui.org/font"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op"
-	"gioui.org/op/clip"
-	"gioui.org/op/paint"
-	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 )
@@ -33,15 +28,20 @@ const (
 	fileCreateKindFile
 )
 
+func (kind fileCreateKind) key() string {
+	if kind == fileCreateKindFile {
+		return "file"
+	}
+	return "folder"
+}
+
 const fileCreateSuccessNoticeDur = 1200 * time.Millisecond
 
 type fileCreateState struct {
 	pane int
 
-	baseDir  string
-	kind     fileCreateKind
-	kindPrev fileCreateKind
-	kindAt   time.Time
+	baseDir string
+	kind    fileCreateKind
 
 	targetRaw  string
 	targetPath string
@@ -65,8 +65,8 @@ type fileCreateState struct {
 	lastErr string
 
 	doneCh      chan error
-	actionsAnim segmentedAnimState
-	kindAnim    segmentedAnimState
+	actionsAnim kit.Anim
+	kindChoice  kit.Choice
 	keyFocus    dialogKeyboardFocusState
 	focus       fileCreateDialogFocus
 	kindFocus   fileCreateKind
@@ -132,7 +132,6 @@ func (ui *UI) startFileCreateDialog(idx int, now time.Time) {
 		pane:        idx,
 		baseDir:     baseDir,
 		kind:        fileCreateKindFolder,
-		kindPrev:    fileCreateKindFolder,
 		kindFocus:   fileCreateKindFolder,
 		focus:       fileCreateDialogFocusName,
 		actionFocus: fileCreateDialogActionConfirm,
@@ -157,39 +156,9 @@ func (st *fileCreateState) setKind(next fileCreateKind, now time.Time) {
 		}
 		return
 	}
-	st.kindPrev = st.kind
-	st.kindAt = now
+	st.kindChoice.From(st.kind.key(), now)
 	st.kind = next
 	st.kindFocus = next
-}
-
-func (st *fileCreateState) kindFill(now time.Time, key fileCreateKind) (float32, bool) {
-	if st == nil {
-		return 0, false
-	}
-	if st.kindAt.IsZero() || st.kindPrev == st.kind {
-		if key == st.kind {
-			return 1, false
-		}
-		return 0, false
-	}
-	elapsed := now.Sub(st.kindAt)
-	if elapsed >= toolbarAnimDur {
-		st.kindPrev = st.kind
-		st.kindAt = time.Time{}
-		if key == st.kind {
-			return 1, false
-		}
-		return 0, false
-	}
-	t := clamp01(float32(elapsed) / float32(toolbarAnimDur))
-	if key == st.kind {
-		return t, true
-	}
-	if key == st.kindPrev {
-		return 1 - t, true
-	}
-	return 0, true
 }
 
 func (ui *UI) clearFileCreateHotkeyHold() {
@@ -250,7 +219,7 @@ func (st *fileCreateState) stepFocus(step int) bool {
 			break
 		}
 	}
-	return st.setFocus(order[dialogWrappedIndex(current, len(order), step)])
+	return st.setFocus(order[kit.WrapIndex(current, len(order), step)])
 }
 
 func (st *fileCreateState) stepKindFocus(step int, now time.Time) bool {
@@ -265,16 +234,11 @@ func (st *fileCreateState) stepKindFocus(step int, now time.Time) bool {
 			break
 		}
 	}
-	next := order[dialogWrappedIndex(current, len(order), step)]
+	next := order[kit.WrapIndex(current, len(order), step)]
 	if next == st.kindFocus {
 		return false
 	}
-	switch next {
-	case fileCreateKindFolder:
-		st.kindAnim.setPulse("folder", now)
-	case fileCreateKindFile:
-		st.kindAnim.setPulse("file", now)
-	}
+	st.kindChoice.SetPulse(next.key(), now)
 	st.setKind(next, now)
 	return true
 }
@@ -291,7 +255,7 @@ func (st *fileCreateState) stepAction(step int) bool {
 			break
 		}
 	}
-	next := order[dialogWrappedIndex(current, len(order), step)]
+	next := order[kit.WrapIndex(current, len(order), step)]
 	if next == st.actionFocus {
 		return false
 	}
@@ -542,7 +506,7 @@ func (ui *UI) layoutFileCreateDialog(th *material.Theme, gtx layout.Context) lay
 		if !ok || ke.State != key.Press || st.running || ke.Modifiers != 0 {
 			continue
 		}
-		st.actionsAnim.setPulse("confirm", gtx.Now)
+		st.actionsAnim.SetPulse("confirm", gtx.Now)
 		ui.submitFileCreateDialog(gtx.Now)
 		gtx.Execute(op.InvalidateCmd{})
 	}
@@ -621,15 +585,15 @@ func (ui *UI) layoutFileCreateDialog(th *material.Theme, gtx layout.Context) lay
 			switch st.focus {
 			case fileCreateDialogFocusActions:
 				if st.actionFocus == fileCreateDialogActionCancel {
-					st.actionsAnim.setPulse("cancel", gtx.Now)
+					st.actionsAnim.SetPulse("cancel", gtx.Now)
 					ui.closeFileCreateDialog()
 					return layout.Dimensions{}
 				}
-				st.actionsAnim.setPulse("confirm", gtx.Now)
+				st.actionsAnim.SetPulse("confirm", gtx.Now)
 				ui.submitFileCreateDialog(gtx.Now)
 				gtx.Execute(op.InvalidateCmd{})
 			case fileCreateDialogFocusKindTabs:
-				st.actionsAnim.setPulse("confirm", gtx.Now)
+				st.actionsAnim.SetPulse("confirm", gtx.Now)
 				ui.submitFileCreateDialog(gtx.Now)
 				gtx.Execute(op.InvalidateCmd{})
 			}
@@ -645,7 +609,7 @@ func (ui *UI) layoutFileCreateDialog(th *material.Theme, gtx layout.Context) lay
 			submit, ok := ev.(widget.SubmitEvent)
 			if ok {
 				st.nameEdit.SetText(submit.Text)
-				st.actionsAnim.setPulse("confirm", gtx.Now)
+				st.actionsAnim.SetPulse("confirm", gtx.Now)
 				ui.submitFileCreateDialog(gtx.Now)
 				gtx.Execute(op.InvalidateCmd{})
 				continue
@@ -660,12 +624,12 @@ func (ui *UI) layoutFileCreateDialog(th *material.Theme, gtx layout.Context) lay
 	if st.kindFolderClick.Clicked(gtx) && !st.running {
 		st.setFocus(fileCreateDialogFocusKindTabs)
 		st.setKind(fileCreateKindFolder, gtx.Now)
-		st.kindAnim.setPulse("folder", gtx.Now)
+		st.kindChoice.SetPulse(fileCreateKindFolder.key(), gtx.Now)
 	}
 	if st.kindFileClick.Clicked(gtx) && !st.running {
 		st.setFocus(fileCreateDialogFocusKindTabs)
 		st.setKind(fileCreateKindFile, gtx.Now)
-		st.kindAnim.setPulse("file", gtx.Now)
+		st.kindChoice.SetPulse(fileCreateKindFile.key(), gtx.Now)
 	}
 
 	if st.cancelClick.Clicked(gtx) && !st.running {
@@ -677,7 +641,7 @@ func (ui *UI) layoutFileCreateDialog(th *material.Theme, gtx layout.Context) lay
 		return layout.Dimensions{}
 	}
 	if st.confirmClick.Clicked(gtx) && !st.running {
-		st.actionsAnim.setPulse("confirm", gtx.Now)
+		st.actionsAnim.SetPulse("confirm", gtx.Now)
 		ui.submitFileCreateDialog(gtx.Now)
 	}
 	if st.running {
@@ -692,268 +656,54 @@ func (ui *UI) layoutFileCreateDialog(th *material.Theme, gtx layout.Context) lay
 		gtx.Execute(key.FocusCmd{Tag: &st.nameEdit})
 	}
 
-	return st.backdropClick.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		defer clip.Rect(image.Rectangle{Max: gtx.Constraints.Max}).Push(gtx.Ops).Pop()
-		paint.FillShape(gtx.Ops, color.NRGBA{A: 120}, clip.Rect(image.Rectangle{Max: gtx.Constraints.Max}).Op())
-
-		paneRect := ui.filePaneRectForOverlay(gtx, st.pane)
-		width := gtx.Dp(ui.scaleInterfaceDp(unit.Dp(390)))
-		maxWidth := paneRect.Dx() - gtx.Dp(unit.Dp(16))
-		if maxWidth < 220 {
-			maxWidth = 220
-		}
-		if width > maxWidth {
-			width = maxWidth
-		}
-		if width < 220 {
-			width = 220
-		}
-
-		m := op.Record(gtx.Ops)
-		dialog := fixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
-			return fillRoundedBox(
-				gtx,
-				gtx.Dp(unit.Dp(filePaneOverlayCornerDp)),
-				color.NRGBA{R: 20, G: 20, B: 20, A: 252},
-				color.NRGBA{R: 255, G: 255, B: 255, A: 18},
-				func(gtx layout.Context) layout.Dimensions {
-					return layout.UniformInset(unit.Dp(8)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return ui.layoutFileCreateDialogBody(th, gtx, st)
-					})
-				},
-			)
-		})
-		call := m.Stop()
-
-		x := paneRect.Min.X + (paneRect.Dx()-dialog.Size.X)/2
-		y := paneRect.Min.Y + (paneRect.Dy()-dialog.Size.Y)/2
-		if x < 0 {
-			x = 0
-		}
-		if y < 0 {
-			y = 0
-		}
-		offset := op.Offset(image.Pt(x, y)).Push(gtx.Ops)
-		call.Add(gtx.Ops)
-		offset.Pop()
-
-		if st.running {
-			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(33 * time.Millisecond)})
-		}
-		return layout.Dimensions{Size: gtx.Constraints.Max, Baseline: dialog.Baseline}
+	return kit.Dialog{Area: ui.filePaneRectForOverlay(gtx, st.pane), Width: ui.scaleInterfaceDp(390), MinWidth: 220, Running: st.running}.Layout(gtx, &st.backdropClick, func(gtx layout.Context) layout.Dimensions {
+		return ui.layoutFileCreateDialogBody(th, gtx, st)
 	})
 }
 
 func (ui *UI) layoutFileCreateDialogBody(th *material.Theme, gtx layout.Context, st *fileCreateState) layout.Dimensions {
-	hoverActionKey := ""
-	if !st.running && st.cancelClick.Hovered() {
-		hoverActionKey = "cancel"
-	}
-	if !st.running && st.confirmClick.Hovered() {
-		hoverActionKey = "confirm"
-	}
-	st.actionsAnim.setHover(hoverActionKey, gtx.Now)
-	hoverCancel, hoverAnimCancel := st.actionsAnim.hoverFill(gtx.Now, "cancel")
-	hoverConfirm, hoverAnimConfirm := st.actionsAnim.hoverFill(gtx.Now, "confirm")
-	pulseCancel, pulseAnimCancel := st.actionsAnim.pulseFill(gtx.Now, "cancel")
-	pulseConfirm, pulseAnimConfirm := st.actionsAnim.pulseFill(gtx.Now, "confirm")
-	if hoverAnimCancel || hoverAnimConfirm || pulseAnimCancel || pulseAnimConfirm {
-		gtx.Execute(op.InvalidateCmd{})
-	}
-
-	hoverKindKey := ""
-	if !st.running && st.kindFolderClick.Hovered() {
-		hoverKindKey = "folder"
-	}
-	if !st.running && st.kindFileClick.Hovered() {
-		hoverKindKey = "file"
-	}
-	st.kindAnim.setHover(hoverKindKey, gtx.Now)
-	hoverFolder, hoverFolderAnim := st.kindAnim.hoverFill(gtx.Now, "folder")
-	hoverFile, hoverFileAnim := st.kindAnim.hoverFill(gtx.Now, "file")
-	pulseFolder, pulseFolderAnim := st.kindAnim.pulseFill(gtx.Now, "folder")
-	pulseFile, pulseFileAnim := st.kindAnim.pulseFill(gtx.Now, "file")
-	fillFolder, fillFolderAnim := st.kindFill(gtx.Now, fileCreateKindFolder)
-	fillFile, fillFileAnim := st.kindFill(gtx.Now, fileCreateKindFile)
-	if hoverFolderAnim || hoverFileAnim || pulseFolderAnim || pulseFileAnim || fillFolderAnim || fillFileAnim {
-		gtx.Execute(op.InvalidateCmd{})
-	}
-
-	pathInfo := st.targetPath
-	if pathInfo == "" {
-		pathInfo = st.baseDir
+	colors := kit.Colors()
+	target := st.targetPath
+	if target == "" {
+		target = st.baseDir
 	}
 	if st.targetInfo.Exists {
-		pathInfo = pathInfo + " (exists)"
+		target += " (exists)"
 	}
-
-	kindTitle := "Folder"
-	confirmLabel := "Create"
+	kind := "Folder"
 	if st.kind == fileCreateKindFile {
-		kindTitle = "File"
+		kind = "File"
 	}
+	confirm := "Create"
 	if st.running {
-		confirmLabel = "Creating..."
+		confirm = "Creating..."
 	}
-
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+	style := ui.dialogStyle(th)
+	return style.Column(gtx, "Create", &st.closeClick,
+		style.Actions(&st.actionsAnim,
+			st.actionVisualState(fileCreateDialogActionCancel).action("cancel", "Cancel", &st.cancelClick, st.running),
+			st.actionVisualState(fileCreateDialogActionConfirm).action("confirm", confirm, &st.confirmClick, st.running),
+		),
+		ui.fileOpText(th, "Creating", kind, colors.Text),
+		kit.Gap(kit.SpaceXS),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
-				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					title := material.Body1(th, "Create")
-					title.Font.Typeface = ui.interfaceTypeface()
-					title.Font.Weight = font.Bold
-					title.TextSize = ui.scaleDialogFontSize(12)
-					title.Color = txtColor
-					return title.Layout(gtx)
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return ui.layoutFlatCloseButton(gtx, &st.closeClick, false)
-				}),
-			)
+			return ui.layoutFileCreateKindTabs(th, gtx, st)
 		}),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(5)}.Layout),
-		layout.Rigid(layoutDialogHorizontalDivider),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(7)}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return ui.layoutFileOpTextRow(th, gtx, "Creating", kindTitle, txtColor)
-		}),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(2)}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return ui.layoutFileCreateKindTabs(
-				th, gtx, st,
-				fillFolder, fillFile,
-				hoverFolder, hoverFile,
-				pulseFolder, pulseFile,
-			)
-		}),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(6)}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return ui.layoutFileOpRow(th, gtx, "Name", func(gtx layout.Context) layout.Dimensions {
-				if st.running {
-					lbl := material.Body2(th, strings.TrimSpace(st.targetPath))
-					lbl.Font.Typeface = ui.interfaceTypeface()
-					lbl.TextSize = ui.fileOpDialogTextSize()
-					lbl.Color = txtColor
-					lbl.MaxLines = 1
-					lbl.Truncator = "…"
-					return fillFlatBox(
-						gtx,
-						color.NRGBA{R: 24, G: 24, B: 24, A: 255},
-						color.NRGBA{R: 255, G: 255, B: 255, A: 20},
-						func(gtx layout.Context) layout.Dimensions {
-							return layout.Inset{Left: unit.Dp(4), Right: unit.Dp(4), Top: unit.Dp(2), Bottom: unit.Dp(2)}.Layout(gtx, lbl.Layout)
-						},
-					)
-				}
-				ed := material.Editor(th, &st.nameEdit, "")
-				ed.Font.Typeface = ui.interfaceTypeface()
-				ed.TextSize = ui.fileOpDialogTextSize()
-				ed.Color = txtColor
-				ed.HintColor = hintColor
-				return ui.layoutEditorWithContextMenu(th, gtx, "filecreate-name", &st.nameEdit, true, func(gtx layout.Context) layout.Dimensions {
-					return layoutNeutralEditorBox(gtx, st.focus == fileCreateDialogFocusName, true, ed.Layout)
-				})
-			})
-		}),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(6)}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return ui.layoutFileOpTextRow(th, gtx, "Target", pathInfo, color.NRGBA{R: 184, G: 184, B: 184, A: 255})
-		}),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(7)}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			if st.lastErr == "" {
-				if st.running {
-					return ui.layoutFileOpTextRow(th, gtx, "Status", "Creating...", hintColor)
-				}
-				return layout.Dimensions{}
-			}
-			lbl := material.Caption(th, st.lastErr)
-			lbl.Font.Typeface = ui.interfaceTypeface()
-			lbl.TextSize = ui.scaleDialogFontSize(9)
-			lbl.Color = color.NRGBA{R: 220, G: 140, B: 140, A: 255}
-			lbl.MaxLines = 2
-			return lbl.Layout(gtx)
-		}),
-		layout.Rigid(layoutDialogHorizontalDivider),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(7)}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return ui.layoutDialogActionPair(
-					th, gtx,
-					&st.cancelClick, "Cancel", hoverCancel, pulseCancel, st.running,
-					&st.confirmClick, confirmLabel, hoverConfirm, pulseConfirm, st.running,
-					st.actionVisualState(fileCreateDialogActionCancel),
-					st.actionVisualState(fileCreateDialogActionConfirm),
-				)
-			})
-		}),
+		kit.Gap(kit.SpaceM),
+		ui.fileOpPath(th, "Name", "filecreate-name", &st.nameEdit, st.focus == fileCreateDialogFocusName, st.running, strings.TrimSpace(st.targetPath)),
+		kit.Gap(kit.SpaceM),
+		ui.fileOpText(th, "Target", target, colors.TextMuted),
+		kit.When(st.lastErr != "", kit.SpaceM, style.Error(st.lastErr).Layout),
 	)
 }
 
-func (st *fileCreateState) kindPosition(now time.Time) (float32, bool) {
-	if st == nil {
-		return 0, false
+func (ui *UI) layoutFileCreateKindTabs(th *material.Theme, gtx layout.Context, st *fileCreateState) layout.Dimensions {
+	if st.running {
+		gtx = gtx.Disabled()
 	}
-	current := float32(0)
-	if st.kind == fileCreateKindFile {
-		current = 1
-	}
-	if st.kindAt.IsZero() || st.kindPrev == st.kind {
-		return current, false
-	}
-	prev := float32(0)
-	if st.kindPrev == fileCreateKindFile {
-		prev = 1
-	}
-	elapsed := now.Sub(st.kindAt)
-	if elapsed >= toolbarAnimDur {
-		st.kindPrev = st.kind
-		st.kindAt = time.Time{}
-		return current, false
-	}
-	t := smoothstep01(clamp01(float32(elapsed) / float32(toolbarAnimDur)))
-	return prev + (current-prev)*t, true
-}
-
-func (ui *UI) layoutFileCreateKindTabs(th *material.Theme, gtx layout.Context, st *fileCreateState, fillFolder, fillFile, hoverFolder, hoverFile, pulseFolder, pulseFile float32) layout.Dimensions {
-	if st == nil {
-		return layout.Dimensions{}
-	}
-	stripH := gtx.Dp(unit.Dp(22))
-	if stripH < 1 {
-		stripH = 1
-	}
-	pos, animPos := st.kindPosition(gtx.Now)
-	if animPos {
-		gtx.Execute(op.InvalidateCmd{})
-	}
-	focusFolder := float32(0)
-	focusFile := float32(0)
-	if !st.running && st.focus == fileCreateDialogFocusKindTabs {
-		switch st.kindFocus {
-		case fileCreateKindFolder:
-			focusFolder = 1
-		case fileCreateKindFile:
-			focusFile = 1
-		}
-	}
-	return ui.layoutSlidingTabStrip(th, gtx, stripH, pos, ui.fileOpDialogTextSize(), []slidingTabSpec{
-		{
-			Label:      "Folder",
-			Click:      &st.kindFolderClick,
-			ActiveFill: fillFolder,
-			HoverFill:  hoverFolder,
-			PulseFill:  pulseFolder,
-			FocusFill:  focusFolder,
-		},
-		{
-			Label:      "File",
-			Click:      &st.kindFileClick,
-			ActiveFill: fillFile,
-			HoverFill:  hoverFile,
-			PulseFill:  pulseFile,
-			FocusFill:  focusFile,
-		},
+	focused := st.focus == fileCreateDialogFocusKindTabs
+	return ui.dialogStyle(th).Choose(gtx, &st.kindChoice, 22, kit.BodySize, st.kind.key(), focused, []kit.Option{
+		{Key: fileCreateKindFolder.key(), Label: "Folder", Click: &st.kindFolderClick},
+		{Key: fileCreateKindFile.key(), Label: "File", Click: &st.kindFileClick},
 	})
 }

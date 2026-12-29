@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"hexone/filesys"
 	"hexone/fm"
+	"hexone/ui/highlight"
 	"image"
 	"image/color"
 	"os"
@@ -1269,8 +1270,8 @@ func TestFileViewerASCIIEditWritesTextAndAdvances(t *testing.T) {
 
 func TestFileViewerTextEditKeepsSyntaxAndExposesScrollbar(t *testing.T) {
 	content := strings.Repeat("package main\n\nfunc main() { println(\"cyan\") }\n\n", 40)
-	doc := viewerBuildSyntaxDocument(context.Background(), "main.go", content)
-	if !doc.ready() {
+	doc := highlight.Build(context.Background(), "main.go", content)
+	if !doc.Ready() {
 		t.Fatal("Go source should produce syntax spans")
 	}
 	st := &fileViewerState{
@@ -1280,7 +1281,7 @@ func TestFileViewerTextEditKeepsSyntaxAndExposesScrollbar(t *testing.T) {
 		content:          content,
 	}
 	st.stream.SetContent(content)
-	st.stream.setSyntax(doc)
+	st.stream.syntax = doc
 	ui := NewUI(fm.DefaultConfig())
 	ui.fileViewer = st
 	if !ui.startFileViewerEdit(time.Now()) {
@@ -1305,7 +1306,7 @@ func TestFileViewerTextEditKeepsSyntaxAndExposesScrollbar(t *testing.T) {
 	if lastVisibleRow < st.stream.totalRows()-3 {
 		t.Fatalf("bottom visible row=%d want near %d", lastVisibleRow, st.stream.totalRows()-1)
 	}
-	if !st.editSyntax.ready() {
+	if !st.editSyntax.Ready() {
 		t.Fatal("edit mode should retain the viewer syntax document")
 	}
 }
@@ -1313,8 +1314,8 @@ func TestFileViewerTextEditKeepsSyntaxAndExposesScrollbar(t *testing.T) {
 func TestFileViewerTextEditRebuildsSyntaxWhenViewerSanitizedTabs(t *testing.T) {
 	raw := "{\n\t\"auths\": {},\n\t\"credsStore\": \"desktop\",\n\t\"currentContext\": \"desktop-linux\"\n}"
 	display := sanitizeViewerContent(raw)
-	doc := viewerBuildSyntaxDocument(context.Background(), "config.json", display)
-	if !doc.ready() {
+	doc := highlight.Build(context.Background(), "config.json", display)
+	if !doc.Ready() {
 		t.Fatal("JSON fixture should produce syntax spans")
 	}
 	st := &fileViewerState{
@@ -1325,15 +1326,15 @@ func TestFileViewerTextEditRebuildsSyntaxWhenViewerSanitizedTabs(t *testing.T) {
 	}
 	st.editableContent = raw
 	st.stream.SetContent(display)
-	st.stream.setSyntax(doc)
+	st.stream.syntax = doc
 	ui := NewUI(fm.DefaultConfig())
 	ui.fileViewer = st
 	now := time.Now()
 	if !ui.startFileViewerEdit(now) {
 		t.Fatalf("startFileViewerEdit failed: %s", st.status)
 	}
-	if st.editSyntax.ready() || !st.editSyntaxDue.Equal(now) {
-		t.Fatalf("stale syntax was retained: ready=%v due=%v want=%v", st.editSyntax.ready(), st.editSyntaxDue, now)
+	if st.editSyntax.Ready() || !st.editSyntaxDue.Equal(now) {
+		t.Fatalf("stale syntax was retained: ready=%v due=%v want=%v", st.editSyntax.Ready(), st.editSyntaxDue, now)
 	}
 
 	gtx := layout.Context{
@@ -1508,14 +1509,14 @@ func TestFileViewerVirtualTabIndentsSelectedLines(t *testing.T) {
 
 func TestFileViewerVirtualEditPreservesSyntaxWhileReparseIsPending(t *testing.T) {
 	content := "root:\n  child: value\nother: true"
-	doc := viewerBuildSyntaxDocument(context.Background(), "config.yaml", content)
-	if !doc.ready() {
+	doc := highlight.Build(context.Background(), "config.yaml", content)
+	if !doc.Ready() {
 		t.Fatal("YAML source should produce syntax spans")
 	}
 	st := &fileViewerState{mode: "file", path: "config.yaml", editBaselineText: content, content: content}
 	st.editableContent = content
 	st.stream.SetContent(content)
-	st.stream.setSyntax(doc)
+	st.stream.syntax = doc
 	ui := NewUI(fm.DefaultConfig())
 	ui.fileViewer = st
 	if !ui.startFileViewerEdit(time.Now()) {
@@ -1525,11 +1526,11 @@ func TestFileViewerVirtualEditPreservesSyntaxWhileReparseIsPending(t *testing.T)
 	if !ui.replaceFileViewerVirtualText(st, start, start+1, "V", time.Now()) {
 		t.Fatal("edit was not applied")
 	}
-	if !st.editSyntax.ready() || !st.stream.syntax.ready() {
+	if !st.editSyntax.Ready() || !st.stream.syntax.Ready() {
 		t.Fatal("syntax highlighting was cleared during the debounce window")
 	}
-	if len(st.editSyntax.lines) != len(st.stream.lines) || len(st.editSyntax.lines[0].spans) == 0 || len(st.editSyntax.lines[2].spans) == 0 {
-		t.Fatalf("preserved syntax lines=%d first=%d last=%d", len(st.editSyntax.lines), len(st.editSyntax.lines[0].spans), len(st.editSyntax.lines[2].spans))
+	if len(st.editSyntax.Lines) != len(st.stream.lines) || len(st.editSyntax.Lines[0].Spans) == 0 || len(st.editSyntax.Lines[2].Spans) == 0 {
+		t.Fatalf("preserved syntax lines=%d first=%d last=%d", len(st.editSyntax.Lines), len(st.editSyntax.Lines[0].Spans), len(st.editSyntax.Lines[2].Spans))
 	}
 }
 

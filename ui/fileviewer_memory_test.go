@@ -43,6 +43,13 @@ func openLocalTextViewer(t *testing.T, data []byte) *UI {
 
 func openLocalViewer(t *testing.T, name string, data []byte) *UI {
 	t.Helper()
+	return openLocalViewerWaking(t, name, data, nil)
+}
+
+// openLocalViewerWaking also says what wakes the window. Like the app, it does
+// so before any work starts.
+func openLocalViewerWaking(t *testing.T, name string, data []byte, wake func()) *UI {
+	t.Helper()
 	dir := t.TempDir()
 	path := filepath.Join(dir, name)
 	if err := os.WriteFile(path, data, 0o644); err != nil {
@@ -55,6 +62,10 @@ func openLocalViewer(t *testing.T, name string, data []byte) *UI {
 	cfg := fm.DefaultConfig()
 	cfg.Viewer.MaxReadMB = float32(1 + len(data)>>20)
 	ui := NewUI(cfg)
+	if wake != nil {
+		ui.SetInvalidateFunc(wake)
+		t.Cleanup(ui.Close)
+	}
 	pane := newFilePaneState(dir, cfg)
 	pane.applyListing(listing, path, "", 0)
 	ui.filePanes = []*filePaneState{pane}

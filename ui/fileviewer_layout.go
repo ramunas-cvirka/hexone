@@ -6,6 +6,7 @@ package ui
 import (
 	"fmt"
 	"hexone/fm"
+	"hexone/ui/kit"
 	uitheme "hexone/ui/theme"
 	"image"
 	"image/color"
@@ -220,17 +221,14 @@ func (ui *UI) layoutFileViewer(th *material.Theme, gtx layout.Context) layout.Di
 	ui.handleFileViewerFindInput(gtx, st)
 	historyActionClicked := st.historyClick.Clicked(gtx)
 	if st.modeFileClick.Clicked(gtx) {
-		st.tabAnim.setPulse("file", gtx.Now)
 		ui.setFileViewerMode("file", gtx.Now)
 		gtx.Execute(op.InvalidateCmd{})
 	}
 	if st.modeHexClick.Clicked(gtx) {
-		st.tabAnim.setPulse("hex", gtx.Now)
 		ui.setFileViewerMode("hex", gtx.Now)
 		gtx.Execute(op.InvalidateCmd{})
 	}
 	if st.modeCmdClick.Clicked(gtx) && !historyActionClicked {
-		st.tabAnim.setPulse("command", gtx.Now)
 		ui.setFileViewerMode("command", gtx.Now)
 		gtx.Execute(op.InvalidateCmd{})
 	}
@@ -309,16 +307,10 @@ func (ui *UI) layoutFileViewer(th *material.Theme, gtx layout.Context) layout.Di
 		if st.editMode {
 			st.status = "finish editing before opening history"
 		} else {
-			prevTab := st.activeTabKey()
 			if st.commandEditOn {
 				ui.cancelViewerCommandEdit()
 			}
 			st.historyOpen = !st.historyOpen
-			if nextTab := st.activeTabKey(); nextTab != prevTab {
-				st.tabPrev = prevTab
-				st.tabAnimAt = gtx.Now
-			}
-			st.tabAnim.setPulse("history", gtx.Now)
 		}
 		gtx.Execute(op.InvalidateCmd{})
 	}
@@ -362,7 +354,7 @@ func (ui *UI) layoutFileViewer(th *material.Theme, gtx layout.Context) layout.Di
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Min.X = gtx.Constraints.Max.X
 				gtx.Constraints.Min.Y = gtx.Constraints.Max.Y
-				return fillBgExact(gtx, theme.PanelBg, func(gtx layout.Context) layout.Dimensions {
+				return kit.Fill(gtx, theme.PanelBg, func(gtx layout.Context) layout.Dimensions {
 					gtx.Constraints.Min.X = gtx.Constraints.Max.X
 					gtx.Constraints.Min.Y = gtx.Constraints.Max.Y
 					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
@@ -550,61 +542,22 @@ func (ui *UI) handleFileViewerPointerEvents(gtx layout.Context, st *fileViewerSt
 				gtx.Execute(op.InvalidateCmd{})
 			}
 			if pe.Buttons.Contain(pointer.ButtonSecondary) {
-				st.setHistoryOpen(false, gtx.Now)
+				st.setHistoryOpen(false)
 				if st.editMode && st.mode == "file" {
 					continue
 				}
 				st.openContextMenu(pos, gtx.Now)
 				continue
 			}
-			if pe.Buttons.Contain(pointer.ButtonPrimary) && st.scrollbarVisible && viewerPointInRect(pos, st.scrollbarTrack) {
-				st.scrollbarDragging = true
-				st.scrollbarDragID = pe.PointerID
-				gtx.Execute(pointer.GrabCmd{Tag: &st.contentPointerTag, ID: pe.PointerID})
-				st.markUserBrowsing(gtx.Now)
-				viewerScrollFromScrollbarPos(st, pos.Y)
-				gtx.Execute(op.InvalidateCmd{})
-				continue
-			}
 			if pe.Buttons.Contain(pointer.ButtonPrimary) || pe.Buttons.Contain(pointer.ButtonSecondary) || pe.Buttons.Contain(pointer.ButtonTertiary) {
 				st.markUserBrowsing(gtx.Now)
-				st.setHistoryOpen(false, gtx.Now)
+				st.setHistoryOpen(false)
 				if st.menuOpen {
 					st.closeContextMenu()
 				}
-				if st.updateScrollbarHover(pos) {
-					gtx.Execute(op.InvalidateCmd{})
-				}
-			}
-		case pointer.Drag:
-			if st.scrollbarDragging && pe.PointerID == st.scrollbarDragID {
-				st.markUserBrowsing(gtx.Now)
-				viewerScrollFromScrollbarPos(st, pos.Y)
-				gtx.Execute(op.InvalidateCmd{})
-			}
-			if st.updateScrollbarHover(pos) {
-				gtx.Execute(op.InvalidateCmd{})
-			}
-		case pointer.Release, pointer.Cancel:
-			if st.scrollbarDragging && pe.PointerID == st.scrollbarDragID {
-				st.scrollbarDragging = false
-			}
-			if st.updateScrollbarHover(pos) {
-				gtx.Execute(op.InvalidateCmd{})
-			}
-		case pointer.Move, pointer.Enter:
-			if st.updateScrollbarHover(pos) {
-				gtx.Execute(op.InvalidateCmd{})
-			}
-		case pointer.Leave:
-			if st.scrollbarHover {
-				st.scrollbarHover = false
-				gtx.Execute(op.InvalidateCmd{})
 			}
 		}
 	}
-
-	ui.applyFileViewerScrollCursor(gtx, st)
 
 	defer clip.Rect(image.Rectangle{Max: size}).Push(gtx.Ops).Pop()
 	pass := pointer.PassOp{}.Push(gtx.Ops)
@@ -632,20 +585,6 @@ func (ui *UI) handleFileViewerCommandAreaPresses(gtx layout.Context, st *fileVie
 			st.commandAreaPress = make(map[pointer.ID]struct{}, 1)
 		}
 		st.commandAreaPress[pe.PointerID] = struct{}{}
-	}
-}
-
-func (ui *UI) applyFileViewerScrollCursor(gtx layout.Context, st *fileViewerState) {
-	if st == nil || !st.scrollbarVisible {
-		return
-	}
-	if st.scrollbarDragging {
-		pointer.CursorGrabbing.Add(gtx.Ops)
-		return
-	}
-	if st.scrollbarHover {
-		defer clip.Rect(st.scrollbarTrack).Push(gtx.Ops).Pop()
-		pointer.CursorPointer.Add(gtx.Ops)
 	}
 }
 
@@ -693,7 +632,7 @@ func (ui *UI) layoutFileViewerContextMenu(th *material.Theme, gtx layout.Context
 		return layout.Dimensions{}
 	}
 
-	alpha, slideY, animating := popupOpenProgress(gtx.Now, st.menuOpenedAt)
+	alpha, slideY, animating := kit.Opening(gtx.Now, st.menuOpenedAt)
 	if animating {
 		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(16 * time.Millisecond)})
 	}
@@ -772,7 +711,7 @@ func (ui *UI) layoutFileViewerContextMenuCard(th *material.Theme, gtx layout.Con
 		lbl.Font.Typeface = ui.mainTypeface()
 		lbl.TextSize = ui.functionBarTextSize()
 		lbl.Font.Weight = font.Medium
-		if measured := measureLabelUnconstrained(gtx, lbl).Size.X + gtx.Dp(unit.Dp(28)); measured > width {
+		if measured := kit.MeasureLabel(gtx, lbl).Size.X + gtx.Dp(unit.Dp(28)); measured > width {
 			width = measured
 		}
 	}
@@ -782,12 +721,12 @@ func (ui *UI) layoutFileViewerContextMenuCard(th *material.Theme, gtx layout.Con
 	if width < 1 {
 		width = 1
 	}
-	return fixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
-		return fillRoundedClipBox(
+	return kit.FixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
+		return kit.FillRoundedClip(
 			gtx,
 			gtx.Dp(unit.Dp(filePaneOverlayCornerDp)),
-			scaleColorAlpha(theme.Bg, alpha),
-			scaleColorAlpha(theme.Border, alpha),
+			kit.Fade(theme.Bg, alpha),
+			kit.Fade(theme.Border, alpha),
 			func(gtx layout.Context) layout.Dimensions {
 				return layout.Inset{Top: unit.Dp(1), Bottom: unit.Dp(1)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					hoverID := ""
@@ -799,14 +738,14 @@ func (ui *UI) layoutFileViewerContextMenuCard(th *material.Theme, gtx layout.Con
 					}
 					if hoverID != st.menuHoverID {
 						st.menuHoverID = hoverID
-						st.menuHoverAnim.setHover(hoverID, gtx.Now)
+						st.menuHoverAnim.SetHover(hoverID, gtx.Now)
 						gtx.Execute(op.InvalidateCmd{})
 					}
 					children := make([]layout.FlexChild, 0, len(items))
 					for _, row := range items {
 						row := row
 						children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							hoverFill, hoverAnim := st.menuHoverAnim.hoverFill(gtx.Now, row.item.ID)
+							hoverFill, hoverAnim := st.menuHoverAnim.Hover(gtx.Now, row.item.ID)
 							if hoverAnim {
 								gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(16 * time.Millisecond)})
 							}
@@ -899,7 +838,7 @@ func (ui *UI) layoutFileViewerOverlay(th *material.Theme, gtx layout.Context, st
 		menuRect = &st.encodingMenuRect
 	}
 	if menuWidget != nil {
-		alpha, slideY, animating := popupOpenProgress(gtx.Now, menuAt)
+		alpha, slideY, animating := kit.Opening(gtx.Now, menuAt)
 		if animating {
 			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(16 * time.Millisecond)})
 		}
@@ -938,10 +877,10 @@ func (ui *UI) layoutFileViewerOverlayBar(th *material.Theme, gtx layout.Context,
 	if statusText == "" && detailLabel == "" && pageLabel == "" && tocLabel == "" && encodingLabel == "" {
 		return layout.Dimensions{}
 	}
-	return fillFlatBox(
+	return kit.FillFlat(
 		gtx,
-		scaleColorAlpha(theme.TooltipBg, 0.88),
-		scaleColorAlpha(theme.TooltipBorder, 0.78),
+		kit.Fade(theme.TooltipBg, 0.88),
+		kit.Fade(theme.TooltipBorder, 0.78),
 		func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Left: unit.Dp(4), Right: unit.Dp(4), Top: unit.Dp(1), Bottom: unit.Dp(1)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				children := make([]layout.FlexChild, 0, 10)
@@ -1012,7 +951,7 @@ func (ui *UI) layoutFileViewerOverlayText(th *material.Theme, gtx layout.Context
 		lbl.Color = fg
 		lbl.MaxLines = 1
 		lbl.Truncator = "..."
-		return layoutVCenteredLabel(gtx, lbl)
+		return kit.CenteredLabel(gtx, lbl)
 	}
 	if width > 0 {
 		return maxWidth(gtx, width, host)
@@ -1025,19 +964,19 @@ func (ui *UI) layoutFileViewerOverlayChip(th *material.Theme, gtx layout.Context
 		return layout.Dimensions{}
 	}
 	theme := ui.fileViewerTheme()
-	bg := mixNRGBA(theme.CommandBg, theme.TooltipBg, 0.32)
-	border := scaleColorAlpha(theme.CommandBorder, 0.72)
+	bg := kit.Mix(theme.CommandBg, theme.TooltipBg, 0.32)
+	border := kit.Fade(theme.CommandBorder, 0.72)
 	if active {
-		bg = mixNRGBA(theme.CommandBgHover, theme.TooltipBg, 0.22)
-		border = scaleColorAlpha(theme.CommandBorderHover, 0.86)
+		bg = kit.Mix(theme.CommandBgHover, theme.TooltipBg, 0.22)
+		border = kit.Fade(theme.CommandBorderHover, 0.86)
 	} else if click != nil && click.Hovered() {
-		bg = mixNRGBA(theme.CommandBgHover, theme.TooltipBg, 0.28)
-		border = scaleColorAlpha(theme.CommandBorderHover, 0.78)
+		bg = kit.Mix(theme.CommandBgHover, theme.TooltipBg, 0.28)
+		border = kit.Fade(theme.CommandBorderHover, 0.78)
 	}
 	layoutChip := func(gtx layout.Context) layout.Dimensions {
-		return fillFlatBox(
+		return kit.FillFlat(
 			gtx,
-			scaleColorAlpha(bg, 0.95),
+			kit.Fade(bg, 0.95),
 			border,
 			func(gtx layout.Context) layout.Dimensions {
 				return layout.Inset{Left: unit.Dp(5), Right: unit.Dp(5), Top: unit.Dp(1), Bottom: unit.Dp(1)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -1047,7 +986,7 @@ func (ui *UI) layoutFileViewerOverlayChip(th *material.Theme, gtx layout.Context
 					lbl.TextSize = scaleThemeFontSize(th, 10)
 					lbl.Color = fg
 					lbl.MaxLines = 1
-					return layoutVCenteredLabel(gtx, lbl)
+					return kit.CenteredLabel(gtx, lbl)
 				})
 			},
 		)
@@ -1063,7 +1002,7 @@ func (ui *UI) layoutFileViewerOverlayChip(th *material.Theme, gtx layout.Context
 
 func (ui *UI) layoutFileViewerOverlayDivider(gtx layout.Context) layout.Dimensions {
 	theme := ui.fileViewerTheme()
-	fill := mixNRGBA(theme.TooltipText, theme.TooltipBorder, 0.45)
+	fill := kit.Mix(theme.TooltipText, theme.TooltipBorder, 0.45)
 	fill.A = 112
 	h := gtx.Dp(unit.Dp(12))
 	if h < gtx.Dp(unit.Dp(8)) {
@@ -1082,12 +1021,12 @@ func (ui *UI) layoutFileViewerOverlayDivider(gtx layout.Context) layout.Dimensio
 func (ui *UI) layoutFileViewerZoomMenu(th *material.Theme, gtx layout.Context, st *fileViewerState, alpha float32) layout.Dimensions {
 	theme := ui.filePanePopupTheme()
 	width := gtx.Dp(unit.Dp(132))
-	return fixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
-		return fillRoundedClipBox(
+	return kit.FixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
+		return kit.FillRoundedClip(
 			gtx,
 			gtx.Dp(unit.Dp(filePaneOverlayCornerDp)),
-			scaleColorAlpha(theme.Bg, alpha),
-			scaleColorAlpha(theme.Border, alpha),
+			kit.Fade(theme.Bg, alpha),
+			kit.Fade(theme.Border, alpha),
 			func(gtx layout.Context) layout.Dimensions {
 				children := make([]layout.FlexChild, 0, len(viewerZoomPresets)*2)
 				for i, preset := range viewerZoomPresets {
@@ -1116,7 +1055,7 @@ func (ui *UI) layoutFileViewerZoomMenu(th *material.Theme, gtx layout.Context, s
 	})
 }
 
-func (ui *UI) layoutFileViewerTOCRow(th *material.Theme, gtx layout.Context, st *fileViewerState, index, rowH int, theme filePanePopupTheme, alpha float32) layout.Dimensions {
+func (ui *UI) layoutFileViewerTOCRow(th *material.Theme, gtx layout.Context, st *fileViewerState, index, rowH int, theme kit.PopupColors, alpha float32) layout.Dimensions {
 	entry := st.pdfDoc.toc[index]
 	navigable := viewerTOCEntryNavigates(st, entry)
 	active := navigable && entry.Page == st.pdfDoc.currentPage()
@@ -1127,26 +1066,26 @@ func (ui *UI) layoutFileViewerTOCRow(th *material.Theme, gtx layout.Context, st 
 
 	rowBG := color.NRGBA{}
 	if active {
-		rowBG = scaleColorAlpha(theme.ActiveBg, alpha)
+		rowBG = kit.Fade(theme.ActiveBg, alpha)
 	}
 	titleBG := color.NRGBA{}
 	if titleHovered && !active {
-		titleBG = scaleColorAlpha(theme.HoverBg, alpha)
+		titleBG = kit.Fade(theme.HoverBg, alpha)
 	}
-	titleFG := scaleColorAlpha(theme.Text, alpha)
+	titleFG := kit.Fade(theme.Text, alpha)
 	if !navigable {
-		titleFG = scaleColorAlpha(theme.DisabledText, alpha)
+		titleFG = kit.Fade(theme.DisabledText, alpha)
 	} else if active {
-		titleFG = scaleColorAlpha(theme.ActiveText, alpha)
+		titleFG = kit.Fade(theme.ActiveText, alpha)
 	} else if titleHovered {
-		titleFG = scaleColorAlpha(theme.HoverText, alpha)
+		titleFG = kit.Fade(theme.HoverText, alpha)
 	}
 
 	level := min(entry.Level, 6)
 	indentW := gtx.Dp(unit.Dp(level * 12))
 	disclosureW := gtx.Dp(unit.Dp(22))
-	return fixedHeight(gtx, rowH, func(gtx layout.Context) layout.Dimensions {
-		return fillBgExact(gtx, rowBG, func(gtx layout.Context) layout.Dimensions {
+	return kit.FixedHeight(gtx, rowH, func(gtx layout.Context) layout.Dimensions {
+		return kit.Fill(gtx, rowBG, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return layout.Dimensions{Size: image.Pt(indentW, rowH)}
@@ -1155,21 +1094,21 @@ func (ui *UI) layoutFileViewerTOCRow(th *material.Theme, gtx layout.Context, st 
 					if !entry.HasChildren {
 						return layout.Dimensions{Size: image.Pt(disclosureW, rowH)}
 					}
-					return fixedWidth(gtx, disclosureW, func(gtx layout.Context) layout.Dimensions {
+					return kit.FixedWidth(gtx, disclosureW, func(gtx layout.Context) layout.Dimensions {
 						return disclosureClick.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 							pointer.CursorPointer.Add(gtx.Ops)
 							bg := color.NRGBA{}
-							fg := scaleColorAlpha(theme.Muted, alpha)
+							fg := kit.Fade(theme.Muted, alpha)
 							if disclosureHovered {
 								hoverBG := theme.HoverBg
 								if active {
-									hoverBG = mixNRGBA(theme.ActiveBg, theme.HoverBg, 0.64)
+									hoverBG = kit.Mix(theme.ActiveBg, theme.HoverBg, 0.64)
 								}
-								bg = scaleColorAlpha(hoverBG, alpha)
-								fg = scaleColorAlpha(bestContrastColor(hoverBG, theme.HoverText, theme.ActiveText, theme.Text), alpha)
+								bg = kit.Fade(hoverBG, alpha)
+								fg = kit.Fade(bestContrastColor(hoverBG, theme.HoverText, theme.ActiveText, theme.Text), alpha)
 							}
-							return fixedHeight(gtx, rowH, func(gtx layout.Context) layout.Dimensions {
-								return fillBgExact(gtx, bg, func(gtx layout.Context) layout.Dimensions {
+							return kit.FixedHeight(gtx, rowH, func(gtx layout.Context) layout.Dimensions {
+								return kit.Fill(gtx, bg, func(gtx layout.Context) layout.Dimensions {
 									lbl := material.Body2(th, viewerTOCDisclosureGlyph(st, entry))
 									lbl.Font.Typeface = ui.mainTypeface()
 									lbl.Font.Weight = font.Bold
@@ -1190,9 +1129,9 @@ func (ui *UI) layoutFileViewerTOCRow(th *material.Theme, gtx layout.Context, st 
 						if navigable {
 							pointer.CursorPointer.Add(gtx.Ops)
 						}
-						return fixedWidth(gtx, gtx.Constraints.Max.X, func(gtx layout.Context) layout.Dimensions {
-							return fixedHeight(gtx, rowH, func(gtx layout.Context) layout.Dimensions {
-								return fillBgExact(gtx, titleBG, func(gtx layout.Context) layout.Dimensions {
+						return kit.FixedWidth(gtx, gtx.Constraints.Max.X, func(gtx layout.Context) layout.Dimensions {
+							return kit.FixedHeight(gtx, rowH, func(gtx layout.Context) layout.Dimensions {
+								return kit.Fill(gtx, titleBG, func(gtx layout.Context) layout.Dimensions {
 									return layout.Inset{Left: unit.Dp(3), Right: unit.Dp(4), Top: unit.Dp(4), Bottom: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 										lbl := material.Body2(th, entry.Title)
 										lbl.Font.Typeface = ui.mainTypeface()
@@ -1201,7 +1140,7 @@ func (ui *UI) layoutFileViewerTOCRow(th *material.Theme, gtx layout.Context, st 
 										lbl.Color = titleFG
 										lbl.MaxLines = 1
 										lbl.Truncator = "…"
-										return layoutVCenteredLabel(gtx, lbl)
+										return kit.CenteredLabel(gtx, lbl)
 									})
 								})
 							})
@@ -1236,13 +1175,13 @@ func (ui *UI) layoutFileViewerTOCMenu(th *material.Theme, gtx layout.Context, st
 		height = 1
 	}
 	st.tocList.Axis = layout.Vertical
-	return fixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
-		return fixedHeight(gtx, height, func(gtx layout.Context) layout.Dimensions {
-			return fillRoundedClipBox(
+	return kit.FixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
+		return kit.FixedHeight(gtx, height, func(gtx layout.Context) layout.Dimensions {
+			return kit.FillRoundedClip(
 				gtx,
 				gtx.Dp(unit.Dp(filePaneOverlayCornerDp)),
-				scaleColorAlpha(theme.Bg, alpha),
-				scaleColorAlpha(theme.Border, alpha),
+				kit.Fade(theme.Bg, alpha),
+				kit.Fade(theme.Border, alpha),
 				func(gtx layout.Context) layout.Dimensions {
 					return material.List(th, &st.tocList).Layout(gtx, len(visible), func(gtx layout.Context, row int) layout.Dimensions {
 						i := visible[row]
@@ -1306,18 +1245,18 @@ func (ui *UI) layoutFileViewerEncodingMenu(th *material.Theme, gtx layout.Contex
 		},
 	}
 	width := gtx.Dp(unit.Dp(188))
-	return fixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
-		return fillRoundedClipBox(
+	return kit.FixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
+		return kit.FillRoundedClip(
 			gtx,
 			gtx.Dp(unit.Dp(filePaneOverlayCornerDp)),
-			scaleColorAlpha(theme.Bg, alpha),
-			scaleColorAlpha(theme.Border, alpha),
+			kit.Fade(theme.Bg, alpha),
+			kit.Fade(theme.Border, alpha),
 			func(gtx layout.Context) layout.Dimensions {
 				children := make([]layout.FlexChild, 0, len(rows)*2)
 				for i := range rows {
 					if i > 0 {
 						children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return fillBgExact(gtx, scaleColorAlpha(theme.Divider, alpha), func(gtx layout.Context) layout.Dimensions {
+							return kit.Fill(gtx, kit.Fade(theme.Divider, alpha), func(gtx layout.Context) layout.Dimensions {
 								return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, 1)}
 							})
 						}))
@@ -1600,7 +1539,7 @@ func (ui *UI) layoutFileViewerInfoStrip(th *material.Theme, gtx layout.Context, 
 	titleLbl.Font.Typeface = ui.viewerTypeface()
 	titleLbl.Font.Weight = font.Medium
 	titleLbl.TextSize = ui.viewerTextSize()
-	titleW := measureLabelUnconstrained(gtx, titleLbl).Size.X
+	titleW := kit.MeasureLabel(gtx, titleLbl).Size.X
 	titleW += gtx.Dp(unit.Dp(2))
 	if maxTitleW := gtx.Dp(unit.Dp(220)); titleW > maxTitleW {
 		titleW = maxTitleW
@@ -1626,7 +1565,7 @@ func (ui *UI) layoutFileViewerInfoStrip(th *material.Theme, gtx layout.Context, 
 		lbl := material.Body2(th, details[0].Text)
 		lbl.Font.Typeface = ui.viewerTypeface()
 		lbl.TextSize = ui.viewerTextSize()
-		statusW = measureLabelUnconstrained(gtx, lbl).Size.X + gtx.Dp(unit.Dp(2))
+		statusW = kit.MeasureLabel(gtx, lbl).Size.X + gtx.Dp(unit.Dp(2))
 		if statusW > detailAvail {
 			statusW = detailAvail
 		}
@@ -1634,12 +1573,12 @@ func (ui *UI) layoutFileViewerInfoStrip(th *material.Theme, gtx layout.Context, 
 		statusLbl := material.Body2(th, details[0].Text)
 		statusLbl.Font.Typeface = ui.viewerTypeface()
 		statusLbl.TextSize = ui.viewerTextSize()
-		statusPreferred := measureLabelUnconstrained(gtx, statusLbl).Size.X + gtx.Dp(unit.Dp(2))
+		statusPreferred := kit.MeasureLabel(gtx, statusLbl).Size.X + gtx.Dp(unit.Dp(2))
 
 		pulledLbl := material.Body2(th, details[1].Text)
 		pulledLbl.Font.Typeface = ui.viewerTypeface()
 		pulledLbl.TextSize = ui.viewerTextSize()
-		pulledPreferred := measureLabelUnconstrained(gtx, pulledLbl).Size.X + gtx.Dp(unit.Dp(2))
+		pulledPreferred := kit.MeasureLabel(gtx, pulledLbl).Size.X + gtx.Dp(unit.Dp(2))
 
 		innerAvail := detailAvail - (spaceW + dividerW + spaceW)
 		if innerAvail < 0 {
@@ -1667,11 +1606,11 @@ func (ui *UI) layoutFileViewerInfoStrip(th *material.Theme, gtx layout.Context, 
 			pulledW = 0
 		}
 	}
-	return fixedHeight(gtx, stripH, func(gtx layout.Context) layout.Dimensions {
+	return kit.FixedHeight(gtx, stripH, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return fixedWidth(gtx, titleW, func(gtx layout.Context) layout.Dimensions {
-					return fixedHeight(gtx, stripH, func(gtx layout.Context) layout.Dimensions {
+				return kit.FixedWidth(gtx, titleW, func(gtx layout.Context) layout.Dimensions {
+					return kit.FixedHeight(gtx, stripH, func(gtx layout.Context) layout.Dimensions {
 						return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 							return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 								lbl := material.Body2(th, title)
@@ -1705,8 +1644,8 @@ func (ui *UI) layoutFileViewerInfoStrip(th *material.Theme, gtx layout.Context, 
 									if len(details) == 1 {
 										w = statusW
 									}
-									return fixedWidth(gtx, w, func(gtx layout.Context) layout.Dimensions {
-										return fixedHeight(gtx, stripH, func(gtx layout.Context) layout.Dimensions {
+									return kit.FixedWidth(gtx, w, func(gtx layout.Context) layout.Dimensions {
+										return kit.FixedHeight(gtx, stripH, func(gtx layout.Context) layout.Dimensions {
 											return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 												return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 													lbl := material.Body2(th, details[0].Text)
@@ -1730,8 +1669,8 @@ func (ui *UI) layoutFileViewerInfoStrip(th *material.Theme, gtx layout.Context, 
 									}),
 									layout.Rigid(layout.Spacer{Width: unit.Dp(7)}.Layout),
 									layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-										return fixedWidth(gtx, pulledW, func(gtx layout.Context) layout.Dimensions {
-											return fixedHeight(gtx, stripH, func(gtx layout.Context) layout.Dimensions {
+										return kit.FixedWidth(gtx, pulledW, func(gtx layout.Context) layout.Dimensions {
+											return kit.FixedHeight(gtx, stripH, func(gtx layout.Context) layout.Dimensions {
 												return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 													return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 														lbl := material.Body2(th, details[1].Text)
@@ -1763,7 +1702,7 @@ func (ui *UI) layoutFileViewerInfoStrip(th *material.Theme, gtx layout.Context, 
 
 func (ui *UI) layoutFileViewerInfoDivider(gtx layout.Context, stripH int) layout.Dimensions {
 	theme := ui.fileViewerTheme()
-	return fixedHeight(gtx, stripH, func(gtx layout.Context) layout.Dimensions {
+	return kit.FixedHeight(gtx, stripH, func(gtx layout.Context) layout.Dimensions {
 		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			h := stripH - gtx.Dp(unit.Dp(12))
 			if h < gtx.Dp(unit.Dp(8)) {
@@ -1784,10 +1723,10 @@ func (ui *UI) viewerShowsAutoRefreshButton(st *fileViewerState) bool {
 }
 
 func (ui *UI) layoutFileViewerInfoButtons(th *material.Theme, gtx layout.Context, st *fileViewerState, stripH int) layout.Dimensions {
-	return fixedHeight(gtx, stripH, func(gtx layout.Context) layout.Dimensions {
+	return kit.FixedHeight(gtx, stripH, func(gtx layout.Context) layout.Dimensions {
 		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			if !ui.viewerShowsAutoRefreshButton(st) {
-				return ui.layoutFlatCloseButton(gtx, &st.closeClick, false)
+				return kit.CloseButton(gtx, &st.closeClick, false, false)
 			}
 			return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -1795,7 +1734,7 @@ func (ui *UI) layoutFileViewerInfoButtons(th *material.Theme, gtx layout.Context
 				}),
 				layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return ui.layoutFlatCloseButton(gtx, &st.closeClick, false)
+					return kit.CloseButton(gtx, &st.closeClick, false, false)
 				}),
 			)
 		})
@@ -1869,7 +1808,7 @@ func (ui *UI) layoutFileViewerModeAction(gtx layout.Context, click *widget.Click
 	if click == nil || icon == nil {
 		return layout.Dimensions{}
 	}
-	return fixedWidth(gtx, gtx.Dp(unit.Dp(viewerModeTabActionWidthDp)), func(gtx layout.Context) layout.Dimensions {
+	return kit.FixedWidth(gtx, gtx.Dp(unit.Dp(viewerModeTabActionWidthDp)), func(gtx layout.Context) layout.Dimensions {
 		return click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			pointer.CursorPointer.Add(gtx.Ops)
 			highlighted := click.Hovered() || click.Pressed()
@@ -1901,14 +1840,14 @@ func (ui *UI) drawFileViewerModeActionSpot(gtx layout.Context, highlighted bool)
 		bottom = 1
 	}
 	palette := filePanePaletteFromConfig(ui.fmCfg)
-	bg := mixNRGBA(palette.PaneBg, color.NRGBA{R: 82, G: 88, B: 104, A: 255}, 0.52)
+	bg := kit.Mix(palette.PaneBg, color.NRGBA{R: 82, G: 88, B: 104, A: 255}, 0.52)
 	bg.A = 54
 	if highlighted {
-		bg = mixNRGBA(palette.PaneBg, color.NRGBA{R: 43, G: 129, B: 157, A: 255}, 0.76)
+		bg = kit.Mix(palette.PaneBg, color.NRGBA{R: 43, G: 129, B: 157, A: 255}, 0.76)
 		bg.A = 220
 	}
 	paint.FillShape(gtx.Ops, bg, clip.Rect(image.Rect(0, 0, size.X, bottom)).Op())
-	separator := ui.tabStripSeparatorColor()
+	separator := tabStripSeparatorColor(ui.tabStripInks())
 	separator.A = 96
 	separatorTop := bottom / 4
 	separatorBottom := bottom - bottom/4
@@ -1923,17 +1862,17 @@ func (ui *UI) layoutFileViewerModeTab(th *material.Theme, gtx layout.Context, st
 	}
 	return item.click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		pointer.CursorPointer.Add(gtx.Ops)
-		bg, fg := ui.tabStripColors(item.active, item.click.Hovered(), item.index)
+		bg, fg := ui.tabStripColors(ui.tabStripInks(), item.active, item.click.Hovered(), item.index)
 		palette := filePanePaletteFromConfig(ui.fmCfg)
 		if item.active {
-			bg = mixNRGBA(palette.PaneBg, palette.HoverBg, 0.38)
+			bg = kit.Mix(palette.PaneBg, palette.HoverBg, 0.38)
 			bg.A = 138
 			if item.click.Hovered() {
-				bg = mixNRGBA(palette.PaneBg, palette.HoverBg, 0.58)
+				bg = kit.Mix(palette.PaneBg, palette.HoverBg, 0.58)
 				bg.A = 184
 			}
 		} else if item.click.Hovered() {
-			bg = mixNRGBA(palette.PaneBg, palette.HoverBg, 0.82)
+			bg = kit.Mix(palette.PaneBg, palette.HoverBg, 0.82)
 			bg.A = 194
 		}
 		if bg.A != 0 {
@@ -1963,7 +1902,7 @@ func (ui *UI) layoutFileViewerModeTab(th *material.Theme, gtx layout.Context, st
 					lbl.TextSize = ui.tabStripTextSize()
 					lbl.Color = markerColor
 					lbl.MaxLines = 1
-					return layoutVCenteredLabel(gtx, lbl)
+					return kit.CenteredLabel(gtx, lbl)
 				}),
 				layout.Rigid(layout.Spacer{Width: unit.Dp(viewerModeTabMarkerGapDp)}.Layout),
 			}
@@ -1985,7 +1924,7 @@ func (ui *UI) layoutFileViewerModeTab(th *material.Theme, gtx layout.Context, st
 				lbl.TextSize = ui.tabStripTextSize()
 				lbl.Color = fg
 				lbl.MaxLines = 1
-				return layoutVCenteredLabel(gtx, lbl)
+				return kit.CenteredLabel(gtx, lbl)
 			}))
 			if item.reserveSides {
 				children = append(children,
@@ -2016,7 +1955,7 @@ func (ui *UI) layoutFileViewerModeASCIIUnderline(th *material.Theme, gtx layout.
 	probe.Color = fg
 	probe.Color.A = 224
 	probe.MaxLines = 1
-	charW := measureLabelUnconstrained(gtx, probe).Size.X
+	charW := kit.MeasureLabel(gtx, probe).Size.X
 	if charW < 1 {
 		charW = 1
 	}
@@ -2029,7 +1968,7 @@ func (ui *UI) layoutFileViewerModeASCIIUnderline(th *material.Theme, gtx layout.
 	underline.TextSize = probe.TextSize
 	underline.Color = probe.Color
 	underline.MaxLines = 1
-	underlineDims := measureLabelUnconstrained(gtx, underline)
+	underlineDims := kit.MeasureLabel(gtx, underline)
 	y := gtx.Constraints.Max.Y - underlineDims.Size.Y + gtx.Dp(unit.Dp(1))
 	if y < 0 {
 		y = 0
@@ -2104,20 +2043,20 @@ func (ui *UI) layoutFileViewerModeTabs(th *material.Theme, gtx layout.Context, s
 	}
 	st.activeTabRect = image.Rect(starts[activeIdx], 0, starts[activeIdx]+widths[activeIdx], stripH)
 
-	return fixedWidth(gtx, totalW, func(gtx layout.Context) layout.Dimensions {
-		return fixedHeight(gtx, stripH, func(gtx layout.Context) layout.Dimensions {
+	return kit.FixedWidth(gtx, totalW, func(gtx layout.Context) layout.Dimensions {
+		return kit.FixedHeight(gtx, stripH, func(gtx layout.Context) layout.Dimensions {
 			children := make([]layout.FlexChild, 0, len(items)*2+1)
 			for i := range items {
 				idx := i
 				children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return fixedWidth(gtx, widths[idx], func(gtx layout.Context) layout.Dimensions {
+					return kit.FixedWidth(gtx, widths[idx], func(gtx layout.Context) layout.Dimensions {
 						return ui.layoutFileViewerModeTab(th, gtx, st, items[idx])
 					})
 				}))
 				children = append(children, layout.Rigid(layout.Spacer{Width: unit.Dp(viewerModeTabInterGapDp)}.Layout))
 			}
 			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return fixedWidth(gtx, terminatorW, func(gtx layout.Context) layout.Dimensions {
+				return kit.FixedWidth(gtx, terminatorW, func(gtx layout.Context) layout.Dimensions {
 					return layout.Inset{Left: unit.Dp(viewerModeTabOuterInsetDp)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						markerColor := ui.fileViewerTheme().Muted
 						markerColor.A = 180
@@ -2127,7 +2066,7 @@ func (ui *UI) layoutFileViewerModeTabs(th *material.Theme, gtx layout.Context, s
 						lbl.TextSize = ui.tabStripTextSize()
 						lbl.Color = markerColor
 						lbl.MaxLines = 1
-						return layoutVCenteredLabel(gtx, lbl)
+						return kit.CenteredLabel(gtx, lbl)
 					})
 				})
 			}))
@@ -2151,7 +2090,7 @@ func layoutASCIIRail(th *material.Theme, gtx layout.Context, railColor color.NRG
 	probe.TextSize = textSize
 	probe.Color = railColor
 	probe.MaxLines = 1
-	charW := measureLabelUnconstrained(gtx, probe).Size.X
+	charW := kit.MeasureLabel(gtx, probe).Size.X
 	if charW < 1 {
 		charW = 1
 	}
@@ -2162,11 +2101,11 @@ func layoutASCIIRail(th *material.Theme, gtx layout.Context, railColor color.NRG
 	rail := probe
 	rail.Text = strings.Repeat("-", count)
 	rail.Truncator = ""
-	textW := measureLabelUnconstrained(gtx, rail).Size.X
+	textW := kit.MeasureLabel(gtx, rail).Size.X
 	for count > 0 && textW > w {
 		count--
 		rail.Text = strings.Repeat("-", count)
-		textW = measureLabelUnconstrained(gtx, rail).Size.X
+		textW = kit.MeasureLabel(gtx, rail).Size.X
 	}
 	x := 0
 	if align == layout.E {
@@ -2190,13 +2129,13 @@ func fitViewerFilenameLabel(gtx layout.Context, label material.LabelStyle, maxWi
 		return label, 0
 	}
 	label.Truncator = ""
-	if width := measureLabelUnconstrained(gtx, label).Size.X; width <= maxWidth {
+	if width := kit.MeasureLabel(gtx, label).Size.X; width <= maxWidth {
 		return label, width
 	}
 	original := label.Text
 	for runeCount := len([]rune(original)) - 1; runeCount > 0; runeCount-- {
 		label.Text = middleTruncateRunes(original, runeCount)
-		width := measureLabelUnconstrained(gtx, label).Size.X
+		width := kit.MeasureLabel(gtx, label).Size.X
 		if width <= maxWidth {
 			return label, width
 		}
@@ -2218,7 +2157,7 @@ func viewerFilenameRailSideWidths(railWidth, titleCenterX, groupWidth, minRailWi
 func (ui *UI) layoutFileViewerFilenameRail(th *material.Theme, gtx layout.Context, st *fileViewerState, stripH, titleCenterX int) layout.Dimensions {
 	title := viewerFilenameRailTitle(st)
 	theme := ui.fileViewerTheme()
-	return fixedHeight(gtx, stripH, func(gtx layout.Context) layout.Dimensions {
+	return kit.FixedHeight(gtx, stripH, func(gtx layout.Context) layout.Dimensions {
 		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			capColor := theme.Muted
 			capColor.A = 182
@@ -2245,20 +2184,20 @@ func (ui *UI) layoutFileViewerFilenameRail(th *material.Theme, gtx layout.Contex
 			titleLabel.MaxLines = 1
 			titleLabel.Alignment = text.Middle
 
-			leftCapW := measureLabelUnconstrained(gtx, leftCap).Size.X
-			rightCapW := measureLabelUnconstrained(gtx, rightCap).Size.X
+			leftCapW := kit.MeasureLabel(gtx, leftCap).Size.X
+			rightCapW := kit.MeasureLabel(gtx, rightCap).Size.X
 			railW := gtx.Constraints.Max.X
 			titleCenterX = min(max(0, titleCenterX), railW)
 			hyphenProbe := leftCap
 			hyphenProbe.Text = "-"
-			hyphenW := max(1, measureLabelUnconstrained(gtx, hyphenProbe).Size.X)
+			hyphenW := max(1, kit.MeasureLabel(gtx, hyphenProbe).Size.X)
 			maxTitleW := max(0, railW-leftCapW-rightCapW-2*hyphenW)
 			titleLabel, titleW := fitViewerFilenameLabel(gtx, titleLabel, maxTitleW)
 			groupW := leftCapW + titleW + rightCapW
 			leftRailW, rightRailW := viewerFilenameRailSideWidths(railW, titleCenterX, groupW, hyphenW)
 			return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return fixedWidth(gtx, leftRailW, func(gtx layout.Context) layout.Dimensions {
+					return kit.FixedWidth(gtx, leftRailW, func(gtx layout.Context) layout.Dimensions {
 						return ui.layoutFileViewerASCIIRail(th, gtx, capColor, layout.E)
 					})
 				}),
@@ -2267,11 +2206,11 @@ func (ui *UI) layoutFileViewerFilenameRail(th *material.Theme, gtx layout.Contex
 					if titleW == 0 {
 						return layout.Dimensions{}
 					}
-					return fixedWidth(gtx, titleW, titleLabel.Layout)
+					return kit.FixedWidth(gtx, titleW, titleLabel.Layout)
 				}),
 				layout.Rigid(rightCap.Layout),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return fixedWidth(gtx, rightRailW, func(gtx layout.Context) layout.Dimensions {
+					return kit.FixedWidth(gtx, rightRailW, func(gtx layout.Context) layout.Dimensions {
 						return ui.layoutFileViewerASCIIRail(th, gtx, capColor, layout.W)
 					})
 				}),
@@ -2422,14 +2361,14 @@ func (ui *UI) layoutFileViewerInlineCommand(th *material.Theme, gtx layout.Conte
 	}
 	desiredW := ui.fileViewerInlineCommandWidth(th, gtx, commandText)
 	host := func(gtx layout.Context) layout.Dimensions {
-		return fixedWidth(gtx, desiredW, func(gtx layout.Context) layout.Dimensions {
-			return fixedHeight(gtx, stripH, func(gtx layout.Context) layout.Dimensions {
+		return kit.FixedWidth(gtx, desiredW, func(gtx layout.Context) layout.Dimensions {
+			return kit.FixedHeight(gtx, stripH, func(gtx layout.Context) layout.Dimensions {
 				plateH := stripH - gtx.Dp(unit.Dp(viewerInlineCommandVerticalInsetDp*2))
 				if plateH < gtx.Dp(unit.Dp(16)) {
 					plateH = gtx.Dp(unit.Dp(16))
 				}
 				return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return fixedHeight(gtx, plateH, func(gtx layout.Context) layout.Dimensions {
+					return kit.FixedHeight(gtx, plateH, func(gtx layout.Context) layout.Dimensions {
 						if st.commandEditOn {
 							ed := material.Editor(th, &st.commandEditor, "cat {fullpath}")
 							ed.Font.Typeface = ui.tabStripTypeface()
@@ -2457,7 +2396,7 @@ func (ui *UI) layoutFileViewerInlineCommand(th *material.Theme, gtx layout.Conte
 									lbl.Color = fg
 									lbl.MaxLines = 1
 									lbl.Truncator = "..."
-									return layoutVCenteredLabel(gtx, lbl)
+									return kit.CenteredLabel(gtx, lbl)
 								})
 							})
 						})
@@ -2478,7 +2417,7 @@ func (ui *UI) layoutFileViewerInlineCommand(th *material.Theme, gtx layout.Conte
 			pass.Pop()
 			return dims
 		}
-		return ui.layoutEditorWithContextMenu(th, gtx, "viewer-command", &st.commandEditor, true, hostWithGuard)
+		return ui.layoutEditorWithContextMenu(gtx, "viewer-command", &st.commandEditor, true, hostWithGuard)
 	}
 	return host(gtx)
 }
@@ -2487,18 +2426,18 @@ func (ui *UI) layoutFileViewerCommandPlate(gtx layout.Context, theme fileViewerT
 	if content == nil {
 		return layout.Dimensions{}
 	}
-	bg := mixNRGBA(theme.CommandBg, theme.PanelBg, 0.28)
+	bg := kit.Mix(theme.CommandBg, theme.PanelBg, 0.28)
 	edge := theme.CommandBorder
 	if hovered {
-		bg = mixNRGBA(theme.CommandBgHover, theme.PanelBg, 0.18)
+		bg = kit.Mix(theme.CommandBgHover, theme.PanelBg, 0.18)
 		edge = theme.CommandBorderHover
 	}
 	if editable {
-		bg = mixNRGBA(theme.CommandBgHover, theme.PanelBg, 0.12)
+		bg = kit.Mix(theme.CommandBgHover, theme.PanelBg, 0.12)
 		edge = theme.CommandBorderHover
 	}
 	if focused {
-		bg = mixNRGBA(bg, theme.CommandText, 0.07)
+		bg = kit.Mix(bg, theme.CommandText, 0.07)
 	}
 
 	m := op.Record(gtx.Ops)
@@ -2550,7 +2489,7 @@ func (ui *UI) fileViewerInlineCommandWidth(th *material.Theme, gtx layout.Contex
 	measure.Font.Typeface = ui.tabStripTypeface()
 	measure.Font.Weight = font.Medium
 	measure.TextSize = ui.tabStripTextSize()
-	desiredW := measureLabelUnconstrained(gtx, measure).Size.X + gtx.Dp(unit.Dp(viewerInlineCommandMeasurePaddingDp))
+	desiredW := kit.MeasureLabel(gtx, measure).Size.X + gtx.Dp(unit.Dp(viewerInlineCommandMeasurePaddingDp))
 	if desiredW < gtx.Dp(unit.Dp(viewerInlineCommandMinWidthDp)) {
 		desiredW = gtx.Dp(unit.Dp(viewerInlineCommandMinWidthDp))
 	}
@@ -2584,8 +2523,8 @@ func (ui *UI) layoutFileViewerHistoryList(th *material.Theme, gtx layout.Context
 	}
 
 	theme := ui.fileViewerTheme()
-	return fixedWidth(gtx, listW, func(gtx layout.Context) layout.Dimensions {
-		return fillRoundedBox(
+	return kit.FixedWidth(gtx, listW, func(gtx layout.Context) layout.Dimensions {
+		return kit.FillRounded(
 			gtx,
 			0,
 			theme.HistoryBg,
@@ -2640,7 +2579,7 @@ func (ui *UI) fileViewerHistoryRows(th *material.Theme, gtx layout.Context, hist
 		lbl := material.Body2(th, "No past commands")
 		lbl.Font.Typeface = ui.fileViewerHistoryTypeface()
 		lbl.TextSize = ui.fileViewerHistoryTextSize()
-		return nil, measureLabelUnconstrained(gtx, lbl).Size.X + gtx.Dp(unit.Dp(18))
+		return nil, kit.MeasureLabel(gtx, lbl).Size.X + gtx.Dp(unit.Dp(18))
 	}
 	maxW := gtx.Constraints.Max.X - gtx.Dp(unit.Dp(10))
 	minW := gtx.Dp(unit.Dp(180))
@@ -2690,7 +2629,7 @@ func (ui *UI) fileViewerHistoryChipWidth(th *material.Theme, gtx layout.Context,
 	lbl.Font.Typeface = ui.fileViewerHistoryTypeface()
 	lbl.TextSize = ui.fileViewerHistoryTextSize()
 	lbl.MaxLines = 1
-	w := measureLabelUnconstrained(gtx, lbl).Size.X + gtx.Dp(unit.Dp(10))
+	w := kit.MeasureLabel(gtx, lbl).Size.X + gtx.Dp(unit.Dp(10))
 	minW := gtx.Dp(unit.Dp(58))
 	if w < minW {
 		w = minW
@@ -2708,7 +2647,7 @@ func (ui *UI) layoutFileViewerHistoryChip(th *material.Theme, gtx layout.Context
 	}
 	w := ui.fileViewerHistoryChipWidth(th, gtx, label)
 	theme := ui.fileViewerTheme()
-	return fixedWidth(gtx, w, func(gtx layout.Context) layout.Dimensions {
+	return kit.FixedWidth(gtx, w, func(gtx layout.Context) layout.Dimensions {
 		return click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			bg := theme.HistoryChipBg
 			bd := theme.HistoryChipBorder
@@ -2716,7 +2655,7 @@ func (ui *UI) layoutFileViewerHistoryChip(th *material.Theme, gtx layout.Context
 				bg = theme.HistoryChipBgHover
 				bd = theme.HistoryChipBorderH
 			}
-			return fillRoundedBox(gtx, 0, bg, bd, func(gtx layout.Context) layout.Dimensions {
+			return kit.FillRounded(gtx, 0, bg, bd, func(gtx layout.Context) layout.Dimensions {
 				return layout.Inset{Left: unit.Dp(5), Right: unit.Dp(5), Top: unit.Dp(2), Bottom: unit.Dp(2)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					lbl := material.Body2(th, label)
 					lbl.Font.Typeface = ui.fileViewerHistoryTypeface()

@@ -9,20 +9,17 @@ import (
 	"fmt"
 	"hexone/filesys"
 	"hexone/fm"
+	"hexone/ui/kit"
 	"image"
-	"image/color"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
 	"time"
 
-	"gioui.org/font"
 	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op"
-	"gioui.org/op/clip"
-	"gioui.org/op/paint"
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
@@ -55,7 +52,7 @@ type fileDeleteState struct {
 	lastErr string
 
 	doneCh      chan fileDeleteResult
-	actionsAnim segmentedAnimState
+	actionsAnim kit.Anim
 	keyFocus    dialogKeyboardFocusState
 	focus       fileDeleteDialogFocus
 	actionFocus fileDeleteDialogAction
@@ -254,7 +251,7 @@ func (st *fileDeleteState) stepFocus(step int) bool {
 			break
 		}
 	}
-	return st.setFocus(order[dialogWrappedIndex(current, len(order), step)])
+	return st.setFocus(order[kit.WrapIndex(current, len(order), step)])
 }
 
 func (st *fileDeleteState) stepAction(step int) bool {
@@ -269,7 +266,7 @@ func (st *fileDeleteState) stepAction(step int) bool {
 			break
 		}
 	}
-	next := order[dialogWrappedIndex(current, len(order), step)]
+	next := order[kit.WrapIndex(current, len(order), step)]
 	if next == st.actionFocus {
 		return false
 	}
@@ -718,11 +715,11 @@ func (ui *UI) layoutFileDeleteDialog(th *material.Theme, gtx layout.Context) lay
 			}
 			switch st.actionFocus {
 			case fileDeleteDialogActionCancel:
-				st.actionsAnim.setPulse("cancel", gtx.Now)
+				st.actionsAnim.SetPulse("cancel", gtx.Now)
 				ui.closeFileDeleteDialog()
 				return layout.Dimensions{}
 			case fileDeleteDialogActionConfirm:
-				st.actionsAnim.setPulse("confirm", gtx.Now)
+				st.actionsAnim.SetPulse("confirm", gtx.Now)
 				ui.submitFileDeleteDialog(gtx.Now)
 				gtx.Execute(op.InvalidateCmd{})
 			}
@@ -738,7 +735,7 @@ func (ui *UI) layoutFileDeleteDialog(th *material.Theme, gtx layout.Context) lay
 		return layout.Dimensions{}
 	}
 	if st.confirmClick.Clicked(gtx) && !st.running {
-		st.actionsAnim.setPulse("confirm", gtx.Now)
+		st.actionsAnim.SetPulse("confirm", gtx.Now)
 		ui.submitFileDeleteDialog(gtx.Now)
 	}
 	if st.running {
@@ -748,176 +745,46 @@ func (ui *UI) layoutFileDeleteDialog(th *material.Theme, gtx layout.Context) lay
 	for st.backdropClick.Clicked(gtx) {
 	}
 
-	return st.backdropClick.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		defer clip.Rect(image.Rectangle{Max: gtx.Constraints.Max}).Push(gtx.Ops).Pop()
-		paint.FillShape(gtx.Ops, color.NRGBA{A: 120}, clip.Rect(image.Rectangle{Max: gtx.Constraints.Max}).Op())
-
-		paneRect := ui.filePaneRectForOverlay(gtx, st.pane)
-		width := gtx.Dp(ui.scaleInterfaceDp(unit.Dp(370)))
-		maxWidth := paneRect.Dx() - gtx.Dp(unit.Dp(16))
-		if maxWidth < 220 {
-			maxWidth = 220
-		}
-		if width > maxWidth {
-			width = maxWidth
-		}
-		if width < 220 {
-			width = 220
-		}
-
-		m := op.Record(gtx.Ops)
-		dialog := fixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
-			return fillRoundedBox(
-				gtx,
-				gtx.Dp(unit.Dp(filePaneOverlayCornerDp)),
-				color.NRGBA{R: 20, G: 20, B: 20, A: 252},
-				color.NRGBA{R: 255, G: 255, B: 255, A: 18},
-				func(gtx layout.Context) layout.Dimensions {
-					return layout.UniformInset(unit.Dp(8)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return ui.layoutFileDeleteDialogBody(th, gtx, st)
-					})
-				},
-			)
-		})
-		call := m.Stop()
-
-		x := paneRect.Min.X + (paneRect.Dx()-dialog.Size.X)/2
-		y := paneRect.Min.Y + (paneRect.Dy()-dialog.Size.Y)/2
-		if x < 0 {
-			x = 0
-		}
-		if y < 0 {
-			y = 0
-		}
-		offset := op.Offset(image.Pt(x, y)).Push(gtx.Ops)
-		call.Add(gtx.Ops)
-		offset.Pop()
-
-		if st.running {
-			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(33 * time.Millisecond)})
-		}
-		return layout.Dimensions{Size: gtx.Constraints.Max, Baseline: dialog.Baseline}
+	return kit.Dialog{Area: ui.filePaneRectForOverlay(gtx, st.pane), Width: ui.scaleInterfaceDp(370), MinWidth: 220, Running: st.running}.Layout(gtx, &st.backdropClick, func(gtx layout.Context) layout.Dimensions {
+		return ui.layoutFileDeleteDialogBody(th, gtx, st)
 	})
 }
 
 func (ui *UI) layoutFileDeleteDialogBody(th *material.Theme, gtx layout.Context, st *fileDeleteState) layout.Dimensions {
-	hoverActionKey := ""
-	if !st.running && st.cancelClick.Hovered() {
-		hoverActionKey = "cancel"
-	}
-	if !st.running && st.confirmClick.Hovered() {
-		hoverActionKey = "confirm"
-	}
-	st.actionsAnim.setHover(hoverActionKey, gtx.Now)
-	hoverCancel, hoverAnimCancel := st.actionsAnim.hoverFill(gtx.Now, "cancel")
-	hoverConfirm, hoverAnimConfirm := st.actionsAnim.hoverFill(gtx.Now, "confirm")
-	pulseCancel, pulseAnimCancel := st.actionsAnim.pulseFill(gtx.Now, "cancel")
-	pulseConfirm, pulseAnimConfirm := st.actionsAnim.pulseFill(gtx.Now, "confirm")
-	if hoverAnimCancel || hoverAnimConfirm || pulseAnimCancel || pulseAnimConfirm {
-		gtx.Execute(op.InvalidateCmd{})
-	}
-
-	metaText := formatCopyPathInfo(st.targetInfo)
+	colors := kit.Colors()
+	details := formatCopyPathInfo(st.targetInfo)
 	if st.multiTarget() {
+		details = fmt.Sprintf("%d items will be deleted", st.targetCount())
 		if st.useTrash {
-			metaText = fmt.Sprintf("%d items will be moved to Trash", st.targetCount())
-		} else {
-			metaText = fmt.Sprintf("%d items will be deleted", st.targetCount())
+			details = fmt.Sprintf("%d items will be moved to Trash", st.targetCount())
 		}
 	}
-	targetLabel := "Delete"
-	titleText := "Delete"
-	confirmLabel := "Delete"
-	warningLabel := "Warning"
-	warningText := "This action cannot be undone."
-	statusText := "Deleting..."
+	title, target, running := "Delete", "Delete", "Deleting"
+	noteLabel, note := "Warning", "This action cannot be undone."
+	status := "Deleting..."
 	if st.useTrash {
-		targetLabel = "Move"
-		titleText = "Move to Trash"
-		confirmLabel = "Move to Trash"
-		warningLabel = "Recovery"
-		warningText = "Items can be restored from Trash."
-		statusText = "Moving to Trash..."
+		title, target, running = "Move to Trash", "Move", "Moving"
+		noteLabel, note = "Recovery", "Items can be restored from Trash."
+		status = "Moving to Trash..."
 	}
+	confirm := title
 	if st.running {
-		if st.useTrash {
-			targetLabel = "Moving"
-		} else {
-			targetLabel = "Deleting"
-		}
+		target, confirm = running, status
 	}
-
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
-				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					title := material.Body1(th, titleText)
-					title.Font.Typeface = ui.interfaceTypeface()
-					title.Font.Weight = font.Bold
-					title.TextSize = ui.scaleDialogFontSize(12)
-					title.Color = txtColor
-					return title.Layout(gtx)
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return ui.layoutFlatCloseButton(gtx, &st.closeClick, false)
-				}),
-			)
-		}),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(5)}.Layout),
-		layout.Rigid(layoutDialogHorizontalDivider),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(7)}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return ui.layoutFileOpTextRow(th, gtx, targetLabel, st.targetOperationSummary(), txtColor)
-		}),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(3)}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return ui.layoutFileOpTextRow(th, gtx, "From", st.targetDirectory(), color.NRGBA{R: 184, G: 184, B: 184, A: 255})
-		}),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(7)}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return ui.layoutFileOpTextRow(th, gtx, warningLabel, warningText, color.NRGBA{R: 206, G: 186, B: 148, A: 255})
-		}),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(3)}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return ui.layoutFileOpTextRow(th, gtx, "Details", metaText, color.NRGBA{R: 184, G: 184, B: 184, A: 255})
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			if st.lastErr == "" {
-				return layout.Dimensions{}
-			}
-			lbl := material.Caption(th, st.lastErr)
-			lbl.Font.Typeface = ui.interfaceTypeface()
-			lbl.TextSize = ui.scaleDialogFontSize(9)
-			lbl.Color = color.NRGBA{R: 220, G: 140, B: 140, A: 255}
-			lbl.MaxLines = 2
-			return lbl.Layout(gtx)
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			if !st.running {
-				return layout.Dimensions{}
-			}
-			return layout.Inset{Top: unit.Dp(3)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return ui.layoutFileOpTextRow(th, gtx, "Status", statusText, hintColor)
-			})
-		}),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(8)}.Layout),
-		layout.Rigid(layoutDialogHorizontalDivider),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(7)}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				label := confirmLabel
-				if st.running {
-					label = statusText
-				}
-				return ui.layoutDialogActionPair(
-					th, gtx,
-					&st.cancelClick, "Cancel", hoverCancel, pulseCancel, st.running,
-					&st.confirmClick, label, hoverConfirm, pulseConfirm, st.running,
-					st.actionVisualState(fileDeleteDialogActionCancel),
-					st.actionVisualState(fileDeleteDialogActionConfirm),
-				)
-			})
-		}),
+	style := ui.dialogStyle(th)
+	return style.Column(gtx, title, &st.closeClick,
+		style.Actions(&st.actionsAnim,
+			st.actionVisualState(fileDeleteDialogActionCancel).action("cancel", "Cancel", &st.cancelClick, st.running),
+			st.actionVisualState(fileDeleteDialogActionConfirm).action("confirm", confirm, &st.confirmClick, st.running),
+		),
+		ui.fileOpText(th, target, st.targetOperationSummary(), colors.Text),
+		kit.Gap(kit.SpaceS),
+		ui.fileOpText(th, "From", st.targetDirectory(), colors.TextMuted),
+		kit.Gap(kit.SpaceL),
+		ui.fileOpText(th, noteLabel, note, colors.Warning),
+		kit.Gap(kit.SpaceS),
+		ui.fileOpText(th, "Details", details, colors.TextMuted),
+		kit.When(st.lastErr != "", kit.SpaceM, style.Error(st.lastErr).Layout),
 	)
 }
 

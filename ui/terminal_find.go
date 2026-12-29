@@ -5,6 +5,7 @@ package ui
 
 import (
 	"hexone/fm"
+	"hexone/ui/kit"
 	"image"
 	"image/color"
 	"strconv"
@@ -371,7 +372,7 @@ func (ui *UI) layoutTerminalFind(th *material.Theme, gtx layout.Context, st *ter
 	recorded := op.Record(gtx.Ops)
 	panelGTX := gtx
 	panelGTX.Constraints.Min.Y = 0
-	panelDims := fixedWidth(panelGTX, width, func(gtx layout.Context) layout.Dimensions {
+	panelDims := kit.FixedWidth(panelGTX, width, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return ui.layoutTerminalFindBar(th, gtx, st, theme)
@@ -393,11 +394,10 @@ func (ui *UI) layoutTerminalFind(th *material.Theme, gtx layout.Context, st *ter
 }
 
 func (ui *UI) layoutTerminalFindBar(th *material.Theme, gtx layout.Context, st *terminalSession, theme fileViewerTheme) layout.Dimensions {
-	bg := mixNRGBA(theme.PanelBg, theme.HeaderBg, 0.24)
-	bg.A = 248
-	border := mixNRGBA(theme.PanelBorder, theme.Divider, 0.42)
+	bg := findBarBg(theme)
+	border := kit.Mix(theme.PanelBorder, theme.Divider, 0.42)
 	border.A = 180
-	return fillFlatBox(gtx, bg, border, func(gtx layout.Context) layout.Dimensions {
+	return kit.FillFlat(gtx, bg, border, func(gtx layout.Context) layout.Dimensions {
 		return layout.Inset{Left: unit.Dp(7), Right: unit.Dp(5), Top: unit.Dp(4), Bottom: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -416,7 +416,7 @@ func (ui *UI) layoutTerminalFindBar(th *material.Theme, gtx layout.Context, st *
 					ed.Color = theme.CommandText
 					ed.HintColor = theme.CommandHint
 					focused := st.find.focus || gtx.Focused(&st.find.editor)
-					return layoutNeutralEditorBox(gtx, focused, true, func(gtx layout.Context) layout.Dimensions {
+					return kit.Field(gtx, focused, true, func(gtx layout.Context) layout.Dimensions {
 						return layout.Inset{Left: unit.Dp(3), Right: unit.Dp(3)}.Layout(gtx, ed.Layout)
 					})
 				}),
@@ -428,12 +428,12 @@ func (ui *UI) layoutTerminalFindBar(th *material.Theme, gtx layout.Context, st *
 					label.TextSize = scaleThemeFontSize(th, 9)
 					label.Color = theme.Hint
 					label.MaxLines = 1
-					return fixedWidth(gtx, gtx.Dp(unit.Dp(58)), func(gtx layout.Context) layout.Dimensions {
+					return kit.FixedWidth(gtx, gtx.Dp(unit.Dp(58)), func(gtx layout.Context) layout.Dimensions {
 						return layout.E.Layout(gtx, label.Layout)
 					})
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return ui.layoutFlatCloseButton(gtx, &st.find.closeClick, false)
+					return kit.CloseButton(gtx, &st.find.closeClick, false, false)
 				}),
 			)
 		})
@@ -493,18 +493,17 @@ func (ui *UI) layoutTerminalFindResults(th *material.Theme, gtx layout.Context, 
 	}
 	gtx.Constraints.Min.Y = height
 	gtx.Constraints.Max.Y = height
-	bg := mixNRGBA(theme.PanelBg, theme.HeaderBg, 0.18)
-	bg.A = 248
-	border := mixNRGBA(theme.Divider, theme.HeaderText, 0.18)
+	bg := findPreviewBg(theme)
+	border := kit.Mix(theme.Divider, theme.HeaderText, 0.18)
 	border.A = 84
-	return fillFlatBox(gtx, bg, border, func(gtx layout.Context) layout.Dimensions {
+	return kit.FillFlat(gtx, bg, border, func(gtx layout.Context) layout.Dimensions {
 		availablePreviewHeight := previewHeight
 		if resultsHeight+availablePreviewHeight > gtx.Constraints.Max.Y {
 			availablePreviewHeight = max(0, gtx.Constraints.Max.Y-resultsHeight)
 		}
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return fixedHeight(gtx, min(resultsHeight, gtx.Constraints.Max.Y), func(gtx layout.Context) layout.Dimensions {
+				return kit.FixedHeight(gtx, min(resultsHeight, gtx.Constraints.Max.Y), func(gtx layout.Context) layout.Dimensions {
 					list := material.List(th, &st.find.list)
 					list.AnchorStrategy = material.Occupy
 					list.ScrollbarStyle.Track.Color = color.NRGBA{}
@@ -521,7 +520,7 @@ func (ui *UI) layoutTerminalFindResults(th *material.Theme, gtx layout.Context, 
 				if availablePreviewHeight <= 0 {
 					return layout.Dimensions{}
 				}
-				return fixedHeight(gtx, availablePreviewHeight, func(gtx layout.Context) layout.Dimensions {
+				return kit.FixedHeight(gtx, availablePreviewHeight, func(gtx layout.Context) layout.Dimensions {
 					return ui.layoutTerminalFindDockedPreview(th, gtx, theme, previewMatch, hasPreview)
 				})
 			}),
@@ -537,17 +536,17 @@ func (ui *UI) layoutTerminalFindResult(th *material.Theme, gtx layout.Context, s
 	click := &st.find.clicks[index]
 	rowBg := color.NRGBA{}
 	if index == st.find.index {
-		rowBg = mixNRGBA(theme.PanelBg, theme.StrongSelection, 0.34)
+		rowBg = kit.Mix(theme.PanelBg, theme.StrongSelection, 0.34)
 		rowBg.A = 224
 	} else if click.Hovered() {
 		progress := compactFindHoverProgress(&st.find.cursorAnim, gtx.Now, index)
-		rowBg = mixNRGBA(theme.PanelBg, theme.HeaderText, 0.03+0.05*progress)
+		rowBg = kit.Mix(theme.PanelBg, theme.HeaderText, 0.03+0.05*progress)
 		rowBg.A = uint8(205 + 33*progress)
 	}
 	return click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		pointer.CursorPointer.Add(gtx.Ops)
-		return fixedHeight(gtx, gtx.Dp(unit.Dp(terminalFindRowHeightDp)), func(gtx layout.Context) layout.Dimensions {
-			return fillBgExact(gtx, rowBg, func(gtx layout.Context) layout.Dimensions {
+		return kit.FixedHeight(gtx, gtx.Dp(unit.Dp(terminalFindRowHeightDp)), func(gtx layout.Context) layout.Dimensions {
+			return kit.Fill(gtx, rowBg, func(gtx layout.Context) layout.Dimensions {
 				return layout.Inset{Left: unit.Dp(7), Right: unit.Dp(6), Top: unit.Dp(2), Bottom: unit.Dp(2)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -559,9 +558,9 @@ func (ui *UI) layoutTerminalFindResult(th *material.Theme, gtx layout.Context, s
 							lineNumber.Font.Weight = font.Bold
 							lineNumber.TextSize = scaleThemeFontSize(th, 10)
 							lineNumber.Color = theme.StatusAccent
-							return fixedWidth(gtx, gtx.Dp(unit.Dp(29)), func(gtx layout.Context) layout.Dimensions {
+							return kit.FixedWidth(gtx, gtx.Dp(unit.Dp(29)), func(gtx layout.Context) layout.Dimensions {
 								return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-									return layoutVCenteredLabel(gtx, lineNumber)
+									return kit.CenteredLabel(gtx, lineNumber)
 								})
 							})
 						}),

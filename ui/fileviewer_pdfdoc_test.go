@@ -4,6 +4,7 @@
 package ui
 
 import (
+	"hexone/ui/kit"
 	"image"
 	"math"
 	"testing"
@@ -69,8 +70,8 @@ func TestPDFDocViewScrollPositionRepresentsCombinedPages(t *testing.T) {
 	// The thumb length must reflect viewport/content ratio, not page count.
 	ratio := float64(v.vThumbRect.Dy()) / float64(v.vTrackRect.Dy())
 	wantRatio := float64(v.viewportRect.Dy()) / v.contentH
-	if wantRatio < float64(fileViewerScrollbarMinThumbPx)/float64(v.vTrackRect.Dy()) {
-		wantRatio = float64(fileViewerScrollbarMinThumbPx) / float64(v.vTrackRect.Dy())
+	if wantRatio < float64(kit.ThumbMin)/float64(v.vTrackRect.Dy()) {
+		wantRatio = float64(kit.ThumbMin) / float64(v.vTrackRect.Dy())
 	}
 	if math.Abs(ratio-wantRatio) > 0.05 {
 		t.Fatalf("thumb ratio=%f want ~%f", ratio, wantRatio)

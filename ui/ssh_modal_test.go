@@ -101,22 +101,6 @@ func TestSSHModalFlatAddButtonUsesTabControlGeometry(t *testing.T) {
 	}
 }
 
-func TestSSHModalFooterClaimsFullWidthForRightAlignedActions(t *testing.T) {
-	ui := NewUI(fm.DefaultConfig())
-	th := material.NewTheme()
-	gtx := layout.Context{
-		Ops:    new(op.Ops),
-		Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1},
-		Constraints: layout.Constraints{
-			Max: image.Pt(500, 60),
-		},
-	}
-
-	if got, want := ui.layoutSSHModalFooter(th, gtx, &sshModalState{}).Size.X, 500; got != want {
-		t.Fatalf("SSH footer width=%d want %d", got, want)
-	}
-}
-
 func TestSSHModalArrowKeysStepSelectedSetup(t *testing.T) {
 	cfg := fm.DefaultConfig()
 	cfg.SSH.Setups = []fm.SSHSetup{

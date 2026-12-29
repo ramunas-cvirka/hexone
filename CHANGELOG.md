@@ -107,3 +107,7 @@ Release notes extraction in CI expects release headings that begin with `## v...
 - Reduced processor use. An idle window no longer redraws to check folders and the open file for changes, the terminal draws unchanged output from a cache, and resizing with a terminal open is smoother. On macOS the shell's folder is now read from the system instead of by starting `lsof`.
 - A PDF whose table of contents loops back on itself no longer hangs the viewer, and a PDF engine that fails to start is tried again on the next request.
 - Pressing F4 while an outside change to the file is waiting to be shown now opens the editor on the new text.
+- Added two color themes: Medium, cream text on golden brown, and Light, dark text on a warm yellow. Choose one in `Settings -> Colors -> Theme` or with `colors.theme` in `hexone.yaml`. Colors you set yourself stay as they are in every theme.
+- Easier to read: hints, badges, quiet text and disabled items have more contrast, text printed by programs in the terminal is lightened when it would be hard to tell from the background, and menus, tooltips and find bars no longer let the text behind them show through.
+- Dialogs, buttons, tabs, menus and scrollbars now look and behave the same everywhere.
+- Links in the Markdown preview now open when clicked: web pages in the browser, and other documents, PDFs and pictures that the page links to with a relative path in the program your system has for them. Other files are left to the file panes.

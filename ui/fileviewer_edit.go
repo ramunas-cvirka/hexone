@@ -10,6 +10,7 @@ import (
 	"errors"
 	"hexone/filesys"
 	"hexone/fm"
+	"hexone/ui/highlight"
 	"io"
 	"os"
 	"sort"
@@ -38,7 +39,7 @@ type fileViewerSaveResult struct {
 type fileViewerEditSyntaxResult struct {
 	seq  int
 	text string
-	doc  viewerSyntaxDocument
+	doc  highlight.Document
 }
 
 func (ui *UI) fileViewerCanEdit(st *fileViewerState) (bool, string) {
@@ -126,11 +127,11 @@ func (ui *UI) startFileViewerEdit(now time.Time) bool {
 		// differ: their byte offsets may point beyond the editor's lines.
 		syntaxNeedsRefresh := st.content != current
 		if syntaxNeedsRefresh {
-			syntax = viewerSyntaxDocument{}
+			syntax = highlight.Document{}
 		}
 		st.initializeVirtualEditText(current)
 		st.editSyntax = syntax
-		st.stream.setSyntax(st.editSyntax)
+		st.stream.syntax = st.editSyntax
 		if syntaxNeedsRefresh {
 			st.editSyntaxDue = now
 		} else {
@@ -258,7 +259,7 @@ func (ui *UI) stopFileViewerEdit() bool {
 		st.stream.tabCols = 0
 		st.stream.SetContent(st.content)
 		ui.applyFileViewerViewSyntax(st)
-		st.markdown.setSource(st.path, st.editableContent)
+		st.markdown.SetSource(st.path, st.editableContent)
 	}
 	st.editMode = false
 	st.editFocus = false
@@ -283,14 +284,14 @@ func (ui *UI) applyFileViewerViewSyntax(st *fileViewerState) {
 	// text the viewer now shows and no rebuild is still outstanding; a pending or
 	// in-flight build means it predates the last keystrokes. Bumping the sequence
 	// makes the pump discard whatever that build eventually returns.
-	reusable := st.editSyntax.ready() && st.content == st.editableContent &&
+	reusable := st.editSyntax.Ready() && st.content == st.editableContent &&
 		st.editSyntaxDue.IsZero() && !st.editSyntaxRunning
 	if !reusable {
 		st.editSyntaxSeq++
 		st.editSyntaxDue = time.Time{}
-		st.editSyntax = viewerBuildSyntaxDocument(context.Background(), st.path, st.content)
+		st.editSyntax = highlight.Build(context.Background(), st.path, st.content)
 	}
-	st.stream.setSyntax(st.editSyntax)
+	st.stream.syntax = st.editSyntax
 }
 
 func (ui *UI) toggleFileViewerEdit(now time.Time) bool {
@@ -301,7 +302,7 @@ func (ui *UI) toggleFileViewerEdit(now time.Time) bool {
 	if !st.editMode {
 		return ui.startFileViewerEdit(now)
 	}
-	if st.markdown.detected {
+	if st.markdown.Detected {
 		// Returning to Markdown preview must retain the current edit buffer so
 		// F4 -> edit -> F3 can be used as a live preview workflow.
 		return ui.stopFileViewerEdit()
@@ -325,7 +326,7 @@ func (ui *UI) discardFileViewerChanges(st *fileViewerState) bool {
 		}
 		st.editableContent = st.editBaselineText
 		st.content = sanitizeViewerContent(st.editBaselineText)
-		st.markdown.setSource(st.path, st.editableContent)
+		st.markdown.SetSource(st.path, st.editableContent)
 		if st.editMode {
 			st.initializeVirtualEditText(st.editBaselineText)
 		} else {
@@ -335,8 +336,8 @@ func (ui *UI) discardFileViewerChanges(st *fileViewerState) bool {
 		// previous buffer indexes different bytes. Drop it and let the editor
 		// rebuild off the UI thread; leaving edit mode resolves it synchronously
 		// against the viewer's sanitized text instead.
-		st.editSyntax = viewerSyntaxDocument{}
-		st.stream.clearSyntax()
+		st.editSyntax = highlight.Document{}
+		st.stream.syntax = highlight.Document{}
 		st.editLineRunes = viewerEditLineRuneOffsetsFromLines(st.stream.lines)
 		st.editSyntaxSeq++
 		st.editSyntaxDue = time.Time{}
@@ -383,7 +384,7 @@ func (ui *UI) layoutFileViewerTextEditor(th *material.Theme, gtx layout.Context,
 	if st == nil {
 		return layout.Dimensions{}
 	}
-	return ui.layoutEditorWithContextMenu(th, gtx, "viewer-file-edit", &st.editMenuEditor, true, func(gtx layout.Context) layout.Dimensions {
+	return ui.layoutEditorWithContextMenu(gtx, "viewer-file-edit", &st.editMenuEditor, true, func(gtx layout.Context) layout.Dimensions {
 		return ui.layoutFileViewerVirtualTextEditor(th, gtx, st)
 	})
 }
@@ -409,7 +410,7 @@ func (ui *UI) startFileViewerEditSyntaxIfDue(st *fileViewerState, gtx layout.Con
 		res := fileViewerEditSyntaxResult{
 			seq:  seq,
 			text: content,
-			doc:  viewerBuildSyntaxDocument(context.Background(), path, content),
+			doc:  highlight.Build(context.Background(), path, content),
 		}
 		select {
 		case ch <- res:
@@ -434,7 +435,7 @@ func (ui *UI) pumpFileViewerEditSyntax(st *fileViewerState) {
 			st.editSyntaxRunning = false
 			if res.seq == st.editSyntaxSeq {
 				st.editSyntax = res.doc
-				st.stream.setSyntax(res.doc)
+				st.stream.syntax = res.doc
 			} else if st.editSyntaxDue.IsZero() {
 				st.editSyntaxDue = time.Now().Add(fileViewerEditSyntaxDelay)
 			}

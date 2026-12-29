@@ -5,17 +5,12 @@ package ui
 
 import (
 	"fmt"
-	"image"
-	"image/color"
+	"hexone/ui/kit"
 	"time"
 
-	"gioui.org/font"
 	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op"
-	"gioui.org/op/clip"
-	"gioui.org/op/paint"
-	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 )
@@ -38,7 +33,7 @@ type fileViewerModeSwitchState struct {
 	backdrop     widget.Clickable
 	discardClick widget.Clickable
 	saveClick    widget.Clickable
-	actionsAnim  segmentedAnimState
+	actionsAnim  kit.Anim
 }
 
 func (st *fileViewerModeSwitchState) openFor(targetMode string, awaitingSave bool) {
@@ -50,7 +45,7 @@ func (st *fileViewerModeSwitchState) openFor(targetMode string, awaitingSave boo
 	st.awaitingSave = awaitingSave
 	st.actionFocus = fileViewerModeSwitchSave
 	st.keyFocus.focusKeyboard()
-	st.actionsAnim = segmentedAnimState{}
+	st.actionsAnim = kit.Anim{}
 }
 
 func (st *fileViewerModeSwitchState) close() {
@@ -61,7 +56,7 @@ func (st *fileViewerModeSwitchState) close() {
 	st.targetMode = ""
 	st.awaitingSave = false
 	st.actionFocus = fileViewerModeSwitchSave
-	st.actionsAnim = segmentedAnimState{}
+	st.actionsAnim = kit.Anim{}
 }
 
 func (st *fileViewerModeSwitchState) stepAction(step int) bool {
@@ -76,7 +71,7 @@ func (st *fileViewerModeSwitchState) stepAction(step int) bool {
 			break
 		}
 	}
-	next := order[dialogWrappedIndex(current, len(order), step)]
+	next := order[kit.WrapIndex(current, len(order), step)]
 	if next == st.actionFocus {
 		return false
 	}
@@ -207,10 +202,10 @@ func (ui *UI) handleFileViewerModeSwitchKeys(gtx layout.Context, st *fileViewerS
 			}
 			switch prompt.actionFocus {
 			case fileViewerModeSwitchDiscard:
-				prompt.actionsAnim.setPulse("discard", gtx.Now)
+				prompt.actionsAnim.SetPulse("discard", gtx.Now)
 				ui.confirmFileViewerModeSwitchDiscard(st, gtx.Now)
 			case fileViewerModeSwitchSave:
-				prompt.actionsAnim.setPulse("save", gtx.Now)
+				prompt.actionsAnim.SetPulse("save", gtx.Now)
 				ui.confirmFileViewerModeSwitchSave(st, gtx.Now)
 			}
 			gtx.Execute(op.InvalidateCmd{})
@@ -230,144 +225,40 @@ func (ui *UI) layoutFileViewerModeSwitchModal(th *material.Theme, gtx layout.Con
 	}
 
 	if prompt.discardClick.Clicked(gtx) && !prompt.awaitingSave {
-		prompt.actionsAnim.setPulse("discard", gtx.Now)
+		prompt.actionsAnim.SetPulse("discard", gtx.Now)
 		ui.confirmFileViewerModeSwitchDiscard(st, gtx.Now)
 		gtx.Execute(op.InvalidateCmd{})
 		return layout.Dimensions{Size: gtx.Constraints.Max}
 	}
 	if prompt.saveClick.Clicked(gtx) && !prompt.awaitingSave {
-		prompt.actionsAnim.setPulse("save", gtx.Now)
+		prompt.actionsAnim.SetPulse("save", gtx.Now)
 		ui.confirmFileViewerModeSwitchSave(st, gtx.Now)
 		gtx.Execute(op.InvalidateCmd{})
 	}
 	for prompt.backdrop.Clicked(gtx) {
 	}
 
-	return prompt.backdrop.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		size := gtx.Constraints.Max
-		defer clip.Rect(image.Rectangle{Max: size}).Push(gtx.Ops).Pop()
-		paint.FillShape(gtx.Ops, color.NRGBA{A: 154}, clip.Rect(image.Rectangle{Max: size}).Op())
-
-		width := gtx.Dp(ui.scaleInterfaceDp(unit.Dp(fileViewerModeSwitchDialogWidthDp)))
-		maxWidth := size.X - gtx.Dp(unit.Dp(24))
-		if width > maxWidth {
-			width = maxWidth
-		}
-		if width < 1 {
-			width = 1
-		}
-
-		record := op.Record(gtx.Ops)
-		dialogGtx := gtx
-		dialogGtx.Constraints.Min = image.Point{}
-		dialog := fixedWidth(dialogGtx, width, func(gtx layout.Context) layout.Dimensions {
-			return fillRoundedBox(
-				gtx,
-				gtx.Dp(unit.Dp(filePaneOverlayCornerDp)),
-				color.NRGBA{R: 20, G: 20, B: 20, A: 252},
-				color.NRGBA{R: 255, G: 255, B: 255, A: 24},
-				func(gtx layout.Context) layout.Dimensions {
-					return layout.UniformInset(unit.Dp(10)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return ui.layoutFileViewerModeSwitchBody(th, gtx, st)
-					})
-				},
-			)
-		})
-		call := record.Stop()
-
-		pos := image.Pt((size.X-dialog.Size.X)/2, (size.Y-dialog.Size.Y)/2)
-		if pos.X < 0 {
-			pos.X = 0
-		}
-		if pos.Y < 0 {
-			pos.Y = 0
-		}
-		offset := op.Offset(pos).Push(gtx.Ops)
-		call.Add(gtx.Ops)
-		offset.Pop()
-		return layout.Dimensions{Size: size, Baseline: dialog.Baseline}
+	return kit.Dialog{Width: ui.scaleInterfaceDp(fileViewerModeSwitchDialogWidthDp), Running: prompt.awaitingSave}.Layout(gtx, &prompt.backdrop, func(gtx layout.Context) layout.Dimensions {
+		return ui.layoutFileViewerModeSwitchBody(th, gtx, st)
 	})
 }
 
 func (ui *UI) layoutFileViewerModeSwitchBody(th *material.Theme, gtx layout.Context, st *fileViewerState) layout.Dimensions {
 	prompt := &st.modeSwitchPrompt
-	hoverKey := ""
-	if !prompt.awaitingSave && prompt.discardClick.Hovered() {
-		hoverKey = "discard"
-	}
-	if !prompt.awaitingSave && prompt.saveClick.Hovered() {
-		hoverKey = "save"
-	}
-	prompt.actionsAnim.setHover(hoverKey, gtx.Now)
-	hoverDiscard, hoverDiscardAnim := prompt.actionsAnim.hoverFill(gtx.Now, "discard")
-	hoverSave, hoverSaveAnim := prompt.actionsAnim.hoverFill(gtx.Now, "save")
-	pulseDiscard, pulseDiscardAnim := prompt.actionsAnim.pulseFill(gtx.Now, "discard")
-	pulseSave, pulseSaveAnim := prompt.actionsAnim.pulseFill(gtx.Now, "save")
-	if hoverDiscardAnim || hoverSaveAnim || pulseDiscardAnim || pulseSaveAnim {
-		gtx.Execute(op.InvalidateCmd{})
-	}
-
-	saveLabel := "Save"
+	save := "Save"
 	if prompt.awaitingSave {
-		saveLabel = "Saving..."
+		save = "Saving..."
 	}
+	style := ui.dialogStyle(th)
 	transition := fmt.Sprintf("%s → %s", viewerModeDialogName(st.mode), viewerModeDialogName(prompt.targetMode))
-
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			title := material.Body1(th, "Unsaved changes")
-			title.Font.Typeface = ui.interfaceTypeface()
-			title.Font.Weight = font.Bold
-			title.TextSize = ui.scaleDialogFontSize(12)
-			title.Color = txtColor
-			return title.Layout(gtx)
-		}),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(5)}.Layout),
-		layout.Rigid(layoutDialogHorizontalDivider),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(9)}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			lbl := material.Body2(th, "Before switching modes, choose what to do with your unsaved changes.")
-			lbl.Font.Typeface = ui.interfaceTypeface()
-			lbl.TextSize = ui.scaleDialogFontSize(10)
-			lbl.Color = txtColor
-			lbl.MaxLines = 3
-			return lbl.Layout(gtx)
-		}),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(5)}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			lbl := material.Caption(th, transition)
-			lbl.Font.Typeface = ui.interfaceTypeface()
-			lbl.TextSize = ui.scaleDialogFontSize(9)
-			lbl.Color = hintColor
-			lbl.MaxLines = 1
-			return lbl.Layout(gtx)
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			if st.err == "" {
-				return layout.Dimensions{}
-			}
-			return layout.Inset{Top: unit.Dp(5)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				lbl := material.Caption(th, st.err)
-				lbl.Font.Typeface = ui.interfaceTypeface()
-				lbl.TextSize = ui.scaleDialogFontSize(9)
-				lbl.Color = color.NRGBA{R: 220, G: 140, B: 140, A: 255}
-				lbl.MaxLines = 2
-				return lbl.Layout(gtx)
-			})
-		}),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(10)}.Layout),
-		layout.Rigid(layoutDialogHorizontalDivider),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(8)}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return ui.layoutDialogActionPair(
-					th, gtx,
-					&prompt.discardClick, "Discard", hoverDiscard, pulseDiscard, prompt.awaitingSave,
-					&prompt.saveClick, saveLabel, hoverSave, pulseSave, prompt.awaitingSave,
-					prompt.actionVisualState(fileViewerModeSwitchDiscard),
-					prompt.actionVisualState(fileViewerModeSwitchSave),
-				)
-			})
-		}),
+	return style.Column(gtx, "Unsaved changes", nil,
+		style.Actions(&prompt.actionsAnim,
+			prompt.actionVisualState(fileViewerModeSwitchDiscard).action("discard", "Discard", &prompt.discardClick, prompt.awaitingSave),
+			prompt.actionVisualState(fileViewerModeSwitchSave).action("save", save, &prompt.saveClick, prompt.awaitingSave),
+		),
+		layout.Rigid(style.Label("Before switching modes, choose what to do with your unsaved changes.", kit.BodySize, kit.Colors().Text).Layout),
+		kit.Gap(kit.SpaceM),
+		layout.Rigid(style.Caption(transition).Layout),
+		kit.When(st.err != "", kit.SpaceM, style.Error(st.err).Layout),
 	)
 }

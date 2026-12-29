@@ -6,8 +6,8 @@ package ui
 import (
 	"fmt"
 	"hexone/fm"
+	"hexone/ui/kit"
 	"image"
-	"image/color"
 	"strings"
 
 	"gioui.org/font"
@@ -109,110 +109,29 @@ func settingsFilenamePreviewSampleSize(limit int64, match string) int64 {
 	return sample
 }
 
-func (ui *UI) layoutSettingsFilenameTargetTabs(th *material.Theme, gtx layout.Context, st *settingsModalState, current *string, anim *settingsChoiceAnim, clicks *[3]widget.Clickable, focus settingsKeyboardFocus) layout.Dimensions {
-	if ui == nil || st == nil || current == nil || anim == nil || clicks == nil {
-		return layout.Dimensions{}
-	}
-	keys := make([]string, len(filenameTargetOptions))
-	hoverKey := ""
-	for i, opt := range filenameTargetOptions {
-		keys[i] = opt.key
+func (ui *UI) layoutSettingsFilenameTargetTabs(th *material.Theme, gtx layout.Context, st *settingsModalState, current *string, anim *kit.Choice, clicks *[3]widget.Clickable, focus settingsKeyboardFocus) layout.Dimensions {
+	return ui.layoutSettingsRuleChoice(th, gtx, st, filenameTargetOptions, clicks[:], current, anim, normalizeFilenameTargetChoice, focus)
+}
+
+// layoutSettingsRuleChoice is the strip for one value of a filename rule.
+func (ui *UI) layoutSettingsRuleChoice(th *material.Theme, gtx layout.Context, st *settingsModalState, values []filenameRuleChoiceOption, clicks []widget.Clickable, current *string, anim *kit.Choice, normalize func(string) string, focus settingsKeyboardFocus) layout.Dimensions {
+	options := make([]kit.Option, 0, len(values))
+	for i, value := range values {
+		options = append(options, kit.Option{Key: value.key, Label: value.label, Click: &clicks[i]})
 		if clicks[i].Clicked(gtx) {
 			st.setKeyboardFocus(focus)
-			anim.anim.setPulse(opt.key, gtx.Now)
-			anim.setValue(current, opt.key, gtx.Now)
+			anim.SetPulse(value.key, gtx.Now)
+			anim.Set(current, value.key, gtx.Now)
 			st.errText = ""
 			gtx.Execute(op.InvalidateCmd{})
 		}
-		if clicks[i].Hovered() {
-			hoverKey = opt.key
-		}
 	}
-	active := normalizeFilenameTargetChoice(*current)
-	*current = active
-	anim.anim.setHover(hoverKey, gtx.Now)
-	pos, animPos := anim.position(gtx.Now, active, keys)
-	specs := make([]slidingTabSpec, 0, len(filenameTargetOptions))
-	animating := animPos
-	for i, opt := range filenameTargetOptions {
-		activeFill, activeAnim := anim.fill(gtx.Now, active, opt.key)
-		hoverFill, hoverAnim := anim.anim.hoverFill(gtx.Now, opt.key)
-		pulseFill, pulseAnim := anim.anim.pulseFill(gtx.Now, opt.key)
-		focusFill := float32(0)
-		if st.focus == focus && active == opt.key {
-			focusFill = 1
-		}
-		specs = append(specs, slidingTabSpec{
-			Label:      opt.label,
-			Click:      &clicks[i],
-			ActiveFill: activeFill,
-			HoverFill:  hoverFill,
-			PulseFill:  pulseFill,
-			FocusFill:  focusFill,
-		})
-		animating = animating || activeAnim || hoverAnim || pulseAnim
-	}
-	if animating {
-		gtx.Execute(op.InvalidateCmd{})
-	}
-	stripH := gtx.Dp(unit.Dp(24))
-	if stripH < 1 {
-		stripH = 1
-	}
-	return ui.layoutSlidingTabStrip(th, gtx, stripH, pos, ui.scaleModalFontSize(10), specs)
+	*current = normalize(*current)
+	return ui.settingsStyle(th).Choose(gtx, anim, settingsChoiceHeight, kit.BodySize, *current, st.focus == focus, options)
 }
 
 func (ui *UI) layoutSettingsFilenamePermissionMatchTabs(th *material.Theme, gtx layout.Context, st *settingsModalState) layout.Dimensions {
-	if ui == nil || st == nil {
-		return layout.Dimensions{}
-	}
-	keys := make([]string, len(filenamePermissionMatchOptions))
-	hoverKey := ""
-	for i, opt := range filenamePermissionMatchOptions {
-		keys[i] = opt.key
-		if st.filenamePermMatchClicks[i].Clicked(gtx) {
-			st.setKeyboardFocus(settingsKeyboardFocusFilenamePermMatch)
-			st.filenamePermMatchAnim.anim.setPulse(opt.key, gtx.Now)
-			st.filenamePermMatchAnim.setValue(&st.filenamePermMatch, opt.key, gtx.Now)
-			st.errText = ""
-			gtx.Execute(op.InvalidateCmd{})
-		}
-		if st.filenamePermMatchClicks[i].Hovered() {
-			hoverKey = opt.key
-		}
-	}
-	active := normalizeFilenamePermissionMatch(st.filenamePermMatch)
-	st.filenamePermMatch = active
-	st.filenamePermMatchAnim.anim.setHover(hoverKey, gtx.Now)
-	pos, animPos := st.filenamePermMatchAnim.position(gtx.Now, active, keys)
-	specs := make([]slidingTabSpec, 0, len(filenamePermissionMatchOptions))
-	animating := animPos
-	for i, opt := range filenamePermissionMatchOptions {
-		activeFill, activeAnim := st.filenamePermMatchAnim.fill(gtx.Now, active, opt.key)
-		hoverFill, hoverAnim := st.filenamePermMatchAnim.anim.hoverFill(gtx.Now, opt.key)
-		pulseFill, pulseAnim := st.filenamePermMatchAnim.anim.pulseFill(gtx.Now, opt.key)
-		focusFill := float32(0)
-		if st.focus == settingsKeyboardFocusFilenamePermMatch && active == opt.key {
-			focusFill = 1
-		}
-		specs = append(specs, slidingTabSpec{
-			Label:      opt.label,
-			Click:      &st.filenamePermMatchClicks[i],
-			ActiveFill: activeFill,
-			HoverFill:  hoverFill,
-			PulseFill:  pulseFill,
-			FocusFill:  focusFill,
-		})
-		animating = animating || activeAnim || hoverAnim || pulseAnim
-	}
-	if animating {
-		gtx.Execute(op.InvalidateCmd{})
-	}
-	stripH := gtx.Dp(unit.Dp(24))
-	if stripH < 1 {
-		stripH = 1
-	}
-	return ui.layoutSlidingTabStrip(th, gtx, stripH, pos, ui.scaleModalFontSize(10), specs)
+	return ui.layoutSettingsRuleChoice(th, gtx, st, filenamePermissionMatchOptions, st.filenamePermMatchClicks[:], &st.filenamePermMatch, &st.filenamePermMatchAnim, normalizeFilenamePermissionMatch, settingsKeyboardFocusFilenamePermMatch)
 }
 
 func settingsFilenamePermissionPickerLabel(open bool) string {
@@ -228,14 +147,14 @@ func (ui *UI) layoutSettingsFilenamePermissionPickerField(th *material.Theme, gt
 	}
 	dims := layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return fixedWidth(gtx, gtx.Dp(unit.Dp(82)), func(gtx layout.Context) layout.Dimensions {
+			return kit.FixedWidth(gtx, gtx.Dp(unit.Dp(82)), func(gtx layout.Context) layout.Dimensions {
 				ed := material.Editor(th, &st.filenamePermEdit, "0755")
 				ed.Font.Typeface = ui.interfaceTypeface()
 				ed.TextSize = ui.scaleModalFontSize(10)
-				ed.Color = txtColor
-				ed.HintColor = hintColor
-				dims := ui.layoutEditorWithContextMenu(th, gtx, "settings-filename-perm", &st.filenamePermEdit, true, func(gtx layout.Context) layout.Dimensions {
-					return layoutNeutralEditorBox(gtx, gtx.Focused(&st.filenamePermEdit), true, ed.Layout)
+				ed.Color = kit.Colors().Text
+				ed.HintColor = kit.Colors().TextHint
+				dims := ui.layoutEditorWithContextMenu(gtx, "settings-filename-perm", &st.filenamePermEdit, true, func(gtx layout.Context) layout.Dimensions {
+					return kit.Field(gtx, gtx.Focused(&st.filenamePermEdit), true, ed.Layout)
 				})
 				st.applyPendingWidgetFocus(gtx, settingsKeyboardFocusFilenamePermMask, &st.filenamePermEdit)
 				return dims
@@ -266,56 +185,7 @@ func (ui *UI) layoutSettingsFilenamePermissionPickerPopup(th *material.Theme, gt
 }
 
 func (ui *UI) layoutSettingsFilenameSizeMatchTabs(th *material.Theme, gtx layout.Context, st *settingsModalState) layout.Dimensions {
-	if ui == nil || st == nil {
-		return layout.Dimensions{}
-	}
-	keys := make([]string, len(filenameSizeMatchOptions))
-	hoverKey := ""
-	for i, opt := range filenameSizeMatchOptions {
-		keys[i] = opt.key
-		if st.filenameSizeMatchClicks[i].Clicked(gtx) {
-			st.setKeyboardFocus(settingsKeyboardFocusFilenameSizeMatch)
-			st.filenameSizeMatchAnim.anim.setPulse(opt.key, gtx.Now)
-			st.filenameSizeMatchAnim.setValue(&st.filenameSizeMatch, opt.key, gtx.Now)
-			st.errText = ""
-			gtx.Execute(op.InvalidateCmd{})
-		}
-		if st.filenameSizeMatchClicks[i].Hovered() {
-			hoverKey = opt.key
-		}
-	}
-	active := normalizeFilenameSizeMatch(st.filenameSizeMatch)
-	st.filenameSizeMatch = active
-	st.filenameSizeMatchAnim.anim.setHover(hoverKey, gtx.Now)
-	pos, animPos := st.filenameSizeMatchAnim.position(gtx.Now, active, keys)
-	specs := make([]slidingTabSpec, 0, len(filenameSizeMatchOptions))
-	animating := animPos
-	for i, opt := range filenameSizeMatchOptions {
-		activeFill, activeAnim := st.filenameSizeMatchAnim.fill(gtx.Now, active, opt.key)
-		hoverFill, hoverAnim := st.filenameSizeMatchAnim.anim.hoverFill(gtx.Now, opt.key)
-		pulseFill, pulseAnim := st.filenameSizeMatchAnim.anim.pulseFill(gtx.Now, opt.key)
-		focusFill := float32(0)
-		if st.focus == settingsKeyboardFocusFilenameSizeMatch && active == opt.key {
-			focusFill = 1
-		}
-		specs = append(specs, slidingTabSpec{
-			Label:      opt.label,
-			Click:      &st.filenameSizeMatchClicks[i],
-			ActiveFill: activeFill,
-			HoverFill:  hoverFill,
-			PulseFill:  pulseFill,
-			FocusFill:  focusFill,
-		})
-		animating = animating || activeAnim || hoverAnim || pulseAnim
-	}
-	if animating {
-		gtx.Execute(op.InvalidateCmd{})
-	}
-	stripH := gtx.Dp(unit.Dp(24))
-	if stripH < 1 {
-		stripH = 1
-	}
-	return ui.layoutSlidingTabStrip(th, gtx, stripH, pos, ui.scaleModalFontSize(10), specs)
+	return ui.layoutSettingsRuleChoice(th, gtx, st, filenameSizeMatchOptions, st.filenameSizeMatchClicks[:], &st.filenameSizeMatch, &st.filenameSizeMatchAnim, normalizeFilenameSizeMatch, settingsKeyboardFocusFilenameSizeMatch)
 }
 
 func (ui *UI) layoutSettingsFilenamePermissionMaskEditor(th *material.Theme, gtx layout.Context, st *settingsModalState) layout.Dimensions {
@@ -332,7 +202,7 @@ func (ui *UI) layoutSettingsFilenamePermissionMaskEditor(th *material.Theme, gtx
 			lbl := material.Caption(th, title)
 			lbl.Font.Typeface = ui.interfaceTypeface()
 			lbl.TextSize = ui.scaleModalFontSize(9)
-			lbl.Color = hintColor
+			lbl.Color = kit.Colors().TextHint
 			return lbl.Layout(gtx)
 		}
 	}
@@ -342,7 +212,7 @@ func (ui *UI) layoutSettingsFilenamePermissionMaskEditor(th *material.Theme, gtx
 			lbl.Font.Typeface = ui.interfaceTypeface()
 			lbl.TextSize = ui.scaleModalFontSize(9)
 			lbl.Font.Weight = font.Medium
-			lbl.Color = color.NRGBA{R: 196, G: 196, B: 196, A: 255}
+			lbl.Color = kit.Colors().TextMuted
 			return layout.Center.Layout(gtx, lbl.Layout)
 		}
 	}
@@ -355,7 +225,7 @@ func (ui *UI) layoutSettingsFilenamePermissionMaskEditor(th *material.Theme, gtx
 	}
 	cell := func(w unit.Dp, inner layout.Widget) layout.Widget {
 		return func(gtx layout.Context) layout.Dimensions {
-			return fixedWidth(gtx, gtx.Dp(w), inner)
+			return kit.FixedWidth(gtx, gtx.Dp(w), inner)
 		}
 	}
 	row := func(title string, first int) layout.Widget {
@@ -369,11 +239,11 @@ func (ui *UI) layoutSettingsFilenamePermissionMaskEditor(th *material.Theme, gtx
 			)
 		}
 	}
-	return fillRoundedBox(
+	return kit.FillRounded(
 		gtx,
 		gtx.Dp(unit.Dp(filePaneOverlayCornerDp)),
-		color.NRGBA{R: 20, G: 24, B: 32, A: 255},
-		color.NRGBA{R: 255, G: 255, B: 255, A: 18},
+		kit.Colors().Panel,
+		kit.Colors().Border,
 		func(gtx layout.Context) layout.Dimensions {
 			return layout.UniformInset(unit.Dp(8)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,

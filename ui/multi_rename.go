@@ -7,8 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"hexone/filesys"
-	"image"
-	"image/color"
+	"hexone/ui/kit"
 	"os"
 	"regexp"
 	"runtime"
@@ -20,8 +19,6 @@ import (
 	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op"
-	"gioui.org/op/clip"
-	"gioui.org/op/paint"
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
@@ -74,9 +71,9 @@ type multiRenameState struct {
 	caseClicks       [3]widget.Clickable
 	scopeClicks      [3]widget.Clickable
 	positionClicks   [2]widget.Clickable
-	caseTabsAnim     segmentedAnimState
-	scopeTabsAnim    segmentedAnimState
-	positionTabsAnim segmentedAnimState
+	caseTabsAnim     kit.Choice
+	scopeTabsAnim    kit.Choice
+	positionTabsAnim kit.Choice
 
 	previewList widget.List
 
@@ -85,7 +82,7 @@ type multiRenameState struct {
 	cancelClick   widget.Clickable
 	renameClick   widget.Clickable
 
-	actionsAnim  segmentedAnimState
+	actionsAnim  kit.Anim
 	running      bool
 	lastErr      string
 	operationErr string
@@ -261,7 +258,7 @@ func (st *multiRenameState) stepFocus(gtx layout.Context, step int) bool {
 			break
 		}
 	}
-	return st.setFocus(gtx, order[dialogWrappedIndex(current, len(order), step)])
+	return st.setFocus(gtx, order[kit.WrapIndex(current, len(order), step)])
 }
 
 func (st *multiRenameState) stepAction(step int) bool {
@@ -771,31 +768,31 @@ func (st *multiRenameState) stepChoice(focus multiRenameFocus, step int, now tim
 			return false
 		}
 		current := int(st.scope)
-		next := dialogWrappedIndex(current, len(st.scopeClicks), step)
+		next := kit.WrapIndex(current, len(st.scopeClicks), step)
 		if next == current {
 			return false
 		}
 		st.scope = multiRenameScope(next)
-		st.scopeTabsAnim.setPulse(fmt.Sprintf("scope:%d", next), now)
+		moveIndexTabs(&st.scopeTabsAnim, current, next, now)
 	case multiRenameFocusCase:
 		current := int(st.caseMode)
-		next := dialogWrappedIndex(current, len(st.caseClicks), step)
+		next := kit.WrapIndex(current, len(st.caseClicks), step)
 		if next == current {
 			return false
 		}
 		st.caseMode = multiRenameCaseMode(next)
-		st.caseTabsAnim.setPulse(fmt.Sprintf("case:%d", next), now)
+		moveIndexTabs(&st.caseTabsAnim, current, next, now)
 	case multiRenameFocusCounterPosition:
 		current := 0
 		if st.sequenceAtEnd {
 			current = 1
 		}
-		next := dialogWrappedIndex(current, len(st.positionClicks), step)
+		next := kit.WrapIndex(current, len(st.positionClicks), step)
 		if next == current {
 			return false
 		}
 		st.sequenceAtEnd = next == 1
-		st.positionTabsAnim.setPulse(fmt.Sprintf("position:%d", next), now)
+		moveIndexTabs(&st.positionTabsAnim, current, next, now)
 	default:
 		return false
 	}
@@ -809,14 +806,14 @@ func (ui *UI) activateMultiRenameAction(gtx layout.Context, st *multiRenameState
 	}
 	switch action {
 	case multiRenameActionCancel:
-		st.actionsAnim.setPulse("cancel", gtx.Now)
+		st.actionsAnim.SetPulse("cancel", gtx.Now)
 		ui.closeMultiRename()
 		return true
 	case multiRenameActionRename:
 		if st.changedCount() == 0 {
 			return false
 		}
-		st.actionsAnim.setPulse("rename", gtx.Now)
+		st.actionsAnim.SetPulse("rename", gtx.Now)
 		ui.submitMultiRename(gtx.Now)
 	}
 	return false
@@ -945,8 +942,8 @@ func (ui *UI) layoutMultiRename(th *material.Theme, gtx layout.Context) layout.D
 	for i := range st.caseClicks {
 		for st.caseClicks[i].Clicked(gtx) {
 			st.setFocus(gtx, multiRenameFocusCase)
+			moveIndexTabs(&st.caseTabsAnim, int(st.caseMode), i, gtx.Now)
 			st.caseMode = multiRenameCaseMode(i)
-			st.caseTabsAnim.setPulse(fmt.Sprintf("case:%d", i), gtx.Now)
 			st.refreshPreview()
 		}
 	}
@@ -959,16 +956,18 @@ func (ui *UI) layoutMultiRename(th *material.Theme, gtx layout.Context) layout.D
 				continue
 			}
 			st.setFocus(gtx, multiRenameFocusScope)
+			moveIndexTabs(&st.scopeTabsAnim, int(st.scope), i, gtx.Now)
 			st.scope = multiRenameScope(i)
-			st.scopeTabsAnim.setPulse(fmt.Sprintf("scope:%d", i), gtx.Now)
 			st.refreshPreview()
 		}
 	}
 	for i := range st.positionClicks {
 		for st.positionClicks[i].Clicked(gtx) {
 			st.setFocus(gtx, multiRenameFocusCounterPosition)
-			st.sequenceAtEnd = i == 1
-			st.positionTabsAnim.setPulse(fmt.Sprintf("position:%d", i), gtx.Now)
+			if atEnd := i == 1; atEnd != st.sequenceAtEnd {
+				moveIndexTabs(&st.positionTabsAnim, 1-i, i, gtx.Now)
+				st.sequenceAtEnd = atEnd
+			}
 			st.refreshPreview()
 		}
 	}
@@ -992,40 +991,8 @@ func (ui *UI) layoutMultiRename(th *material.Theme, gtx layout.Context) layout.D
 	}
 	st.refreshPreview()
 
-	return st.backdropClick.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		defer clip.Rect(image.Rectangle{Max: gtx.Constraints.Max}).Push(gtx.Ops).Pop()
-		paint.FillShape(gtx.Ops, color.NRGBA{A: 130}, clip.Rect(image.Rectangle{Max: gtx.Constraints.Max}).Op())
-		width := gtx.Dp(unit.Dp(760))
-		if maxWidth := gtx.Constraints.Max.X - gtx.Dp(unit.Dp(28)); width > maxWidth {
-			width = maxWidth
-		}
-		if width < gtx.Dp(unit.Dp(340)) {
-			width = gtx.Dp(unit.Dp(340))
-		}
-		m := op.Record(gtx.Ops)
-		dialog := fixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
-			return fillRoundedBox(gtx, gtx.Dp(unit.Dp(filePaneOverlayCornerDp)), color.NRGBA{R: 20, G: 20, B: 20, A: 252}, color.NRGBA{R: 255, G: 255, B: 255, A: 18}, func(gtx layout.Context) layout.Dimensions {
-				return layout.UniformInset(unit.Dp(10)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return ui.layoutMultiRenameBody(th, gtx, st)
-				})
-			})
-		})
-		call := m.Stop()
-		x := (gtx.Constraints.Max.X - dialog.Size.X) / 2
-		y := (gtx.Constraints.Max.Y - dialog.Size.Y) / 2
-		if x < 0 {
-			x = 0
-		}
-		if y < 0 {
-			y = 0
-		}
-		offset := op.Offset(image.Pt(x, y)).Push(gtx.Ops)
-		call.Add(gtx.Ops)
-		offset.Pop()
-		if st.running {
-			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(33 * time.Millisecond)})
-		}
-		return layout.Dimensions{Size: gtx.Constraints.Max, Baseline: dialog.Baseline}
+	return kit.Dialog{Width: 760, MinWidth: 340, Running: st.running}.Layout(gtx, &st.backdropClick, func(gtx layout.Context) layout.Dimensions {
+		return ui.layoutMultiRenameBody(th, gtx, st)
 	})
 }
 
@@ -1033,91 +1000,47 @@ func (ui *UI) layoutMultiRenameBody(th *material.Theme, gtx layout.Context, st *
 	if st.running {
 		gtx = gtx.Disabled()
 	}
-	hoverKey := ""
-	if !st.running && st.cancelClick.Hovered() {
-		hoverKey = "cancel"
+	colors := kit.Colors()
+	style := ui.dialogStyle(th)
+	status, statusInk := fmt.Sprintf("%d of %d filenames will change", st.changedCount(), len(st.targets)), colors.TextMuted
+	switch {
+	case st.running:
+		status = "Renaming…"
+	case st.operationErr != "":
+		status, statusInk = st.operationErr, colors.Error
+	case st.lastErr != "":
+		status, statusInk = st.lastErr, colors.Error
 	}
-	if !st.running && st.changedCount() > 0 && st.renameClick.Hovered() {
-		hoverKey = "rename"
-	}
-	st.actionsAnim.setHover(hoverKey, gtx.Now)
-	hoverCancel, animCancel := st.actionsAnim.hoverFill(gtx.Now, "cancel")
-	hoverRename, animRename := st.actionsAnim.hoverFill(gtx.Now, "rename")
-	pulseCancel, pulseAnimCancel := st.actionsAnim.pulseFill(gtx.Now, "cancel")
-	pulseRename, pulseAnimRename := st.actionsAnim.pulseFill(gtx.Now, "rename")
-	if animCancel || animRename || pulseAnimCancel || pulseAnimRename {
-		gtx.Execute(op.InvalidateCmd{})
-	}
-
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
-				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					title := material.Body1(th, fmt.Sprintf("Multi-Rename  ·  %d selected", len(st.targets)))
-					title.Font.Typeface = ui.interfaceTypeface()
-					title.Font.Weight = font.Bold
-					title.TextSize = ui.scaleDialogFontSize(12)
-					title.Color = txtColor
-					return title.Layout(gtx)
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return ui.layoutFlatCloseButton(gtx, &st.closeClick, st.running)
-				}),
-			)
-		}),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(5)}.Layout),
-		layout.Rigid(layoutDialogHorizontalDivider),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(7)}.Layout),
+	return style.Column(gtx, fmt.Sprintf("Multi-Rename  ·  %d selected", len(st.targets)), &st.closeClick,
+		style.Actions(&st.actionsAnim,
+			st.actionVisualState(multiRenameActionCancel).action("cancel", "Cancel", &st.cancelClick, st.running),
+			st.actionVisualState(multiRenameActionRename).action("rename", "Rename", &st.renameClick, st.running || st.changedCount() == 0),
+		),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return ui.layoutMultiRenameEditorRow(th, gtx, st)
 		}),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(7)}.Layout),
+		kit.Gap(kit.SpaceL),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Start}.Layout(gtx,
+			return layout.Flex{}.Layout(gtx,
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 					return ui.layoutMultiRenameScopeControl(th, gtx, st)
 				}),
-				layout.Rigid(layout.Spacer{Width: unit.Dp(12)}.Layout),
+				layout.Rigid(layout.Spacer{Width: kit.SpaceXL}.Layout),
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 					return ui.layoutMultiRenameCaseControl(th, gtx, st)
 				}),
 			)
 		}),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(7)}.Layout),
+		kit.Gap(kit.SpaceL),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return ui.layoutMultiRenameCounterControl(th, gtx, st)
 		}),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(8)}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return ui.layoutMultiRenamePreview(th, gtx, st) }),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(7)}.Layout),
+		kit.Gap(kit.SpaceL),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			text, col := fmt.Sprintf("%d of %d filenames will change", st.changedCount(), len(st.targets)), color.NRGBA{R: 170, G: 170, B: 170, A: 255}
-			if st.running {
-				text = "Renaming…"
-			} else if st.operationErr != "" {
-				text, col = st.operationErr, color.NRGBA{R: 220, G: 140, B: 140, A: 255}
-			} else if st.lastErr != "" {
-				text, col = st.lastErr, color.NRGBA{R: 220, G: 140, B: 140, A: 255}
-			}
-			lbl := material.Caption(th, text)
-			lbl.Font.Typeface = ui.interfaceTypeface()
-			lbl.TextSize = ui.scaleDialogFontSize(9)
-			lbl.Color = col
-			lbl.MaxLines = 1
-			lbl.Truncator = "…"
-			return fixedHeight(gtx, gtx.Dp(unit.Dp(18)), lbl.Layout)
+			return ui.layoutMultiRenamePreview(th, gtx, st)
 		}),
-		layout.Rigid(layoutDialogHorizontalDivider),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(7)}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return ui.layoutDialogActionPair(th, gtx,
-					&st.cancelClick, "Cancel", hoverCancel, pulseCancel, st.running,
-					&st.renameClick, "Rename", hoverRename, pulseRename, st.running || st.changedCount() == 0,
-					st.actionVisualState(multiRenameActionCancel), st.actionVisualState(multiRenameActionRename),
-				)
-			})
-		}),
+		kit.Gap(kit.SpaceL),
+		layout.Rigid(style.OneLine(status, kit.CaptionSize, statusInk).Layout),
 	)
 }
 
@@ -1152,7 +1075,7 @@ func (ui *UI) layoutMultiRenameCaseControl(th *material.Theme, gtx layout.Contex
 		layout.Rigid(ui.multiRenameGroupLabel(th, "Letter case")),
 		layout.Rigid(layout.Spacer{Height: unit.Dp(2)}.Layout),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return ui.layoutMultiRenameTabs(th, gtx, []string{"Keep", "To upper", "To lower"}, st.caseClicks[:], int(st.caseMode), &st.caseTabsAnim, "case", st.focus == multiRenameFocusCase)
+			return ui.layoutIndexTabs(th, gtx, []string{"Keep", "To upper", "To lower"}, st.caseClicks[:], int(st.caseMode), &st.caseTabsAnim, st.focus == multiRenameFocusCase)
 		}),
 		layout.Rigid(layout.Spacer{Height: unit.Dp(3)}.Layout),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -1168,7 +1091,7 @@ func (ui *UI) layoutMultiRenameScopeControl(th *material.Theme, gtx layout.Conte
 		layout.Rigid(ui.multiRenameGroupLabel(th, "Apply actions to")),
 		layout.Rigid(layout.Spacer{Height: unit.Dp(2)}.Layout),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return ui.layoutMultiRenameTabs(th, gtx, []string{"Name", "Extension", "Both"}, st.scopeClicks[:], active, &st.scopeTabsAnim, "scope", st.focus == multiRenameFocusScope, false, locked, locked)
+			return ui.layoutIndexTabs(th, gtx, []string{"Name", "Extension", "Both"}, st.scopeClicks[:], active, &st.scopeTabsAnim, st.focus == multiRenameFocusScope, false, locked, locked)
 		}),
 		layout.Rigid(layout.Spacer{Height: unit.Dp(4)}.Layout),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -1184,7 +1107,7 @@ func (ui *UI) layoutMultiRenameScopeControl(th *material.Theme, gtx layout.Conte
 			lbl := material.Caption(th, text)
 			lbl.Font.Typeface = ui.interfaceTypeface()
 			lbl.TextSize = ui.scaleDialogFontSize(8)
-			lbl.Color = hintColor
+			lbl.Color = kit.Colors().TextHint
 			return lbl.Layout(gtx)
 		}),
 	)
@@ -1196,55 +1119,24 @@ func (ui *UI) multiRenameGroupLabel(th *material.Theme, text string) layout.Widg
 		lbl.Font.Typeface = ui.interfaceTypeface()
 		lbl.Font.Weight = font.Medium
 		lbl.TextSize = ui.scaleDialogFontSize(8)
-		lbl.Color = hintColor
+		lbl.Color = kit.Colors().TextHint
 		return lbl.Layout(gtx)
 	}
 }
 
-func (ui *UI) layoutMultiRenameTabs(th *material.Theme, gtx layout.Context, labels []string, clicks []widget.Clickable, active int, anim *segmentedAnimState, keyPrefix string, focused bool, disabled ...bool) layout.Dimensions {
-	if len(labels) == 0 || len(clicks) < len(labels) {
-		return layout.Dimensions{}
-	}
-	if active < 0 || active >= len(labels) {
-		active = 0
-	}
-	tabDisabled := func(i int) bool {
-		return i < len(disabled) && disabled[i]
-	}
-	hoverKey := ""
-	for i := range labels {
-		if !tabDisabled(i) && clicks[i].Hovered() {
-			hoverKey = fmt.Sprintf("%s:%d", keyPrefix, i)
-			break
-		}
-	}
-	anim.setHover(hoverKey, gtx.Now)
-	specs := make([]slidingTabSpec, 0, len(labels))
-	animating := false
+// moveIndexTabs starts the movement of layoutIndexTabs between two values.
+func moveIndexTabs(choice *kit.Choice, from, to int, now time.Time) {
+	choice.From(strconv.Itoa(from), now)
+	choice.SetPulse(strconv.Itoa(to), now)
+}
+
+// layoutIndexTabs is a strip of tabs for a value that is an index.
+func (ui *UI) layoutIndexTabs(th *material.Theme, gtx layout.Context, labels []string, clicks []widget.Clickable, active int, choice *kit.Choice, focused bool, disabled ...bool) layout.Dimensions {
+	options := make([]kit.Option, len(labels))
 	for i, label := range labels {
-		key := fmt.Sprintf("%s:%d", keyPrefix, i)
-		hover, hoverAnim := anim.hoverFill(gtx.Now, key)
-		pulse, pulseAnim := anim.pulseFill(gtx.Now, key)
-		if hoverAnim || pulseAnim {
-			animating = true
-		}
-		if tabDisabled(i) {
-			hover, pulse = 0, 0
-		}
-		fill := float32(0)
-		if i == active {
-			fill = 1
-		}
-		focusFill := float32(0)
-		if focused && i == active {
-			focusFill = 1
-		}
-		specs = append(specs, slidingTabSpec{Label: label, Click: &clicks[i], ActiveFill: fill, HoverFill: hover, PulseFill: pulse, FocusFill: focusFill, Disabled: tabDisabled(i)})
+		options[i] = kit.Option{Key: strconv.Itoa(i), Label: label, Click: &clicks[i], Disabled: i < len(disabled) && disabled[i]}
 	}
-	if animating {
-		gtx.Execute(op.InvalidateCmd{})
-	}
-	return ui.layoutSlidingTabStrip(th, gtx, gtx.Dp(unit.Dp(22)), float32(active), ui.scaleDialogFontSize(9), specs)
+	return ui.dialogStyle(th).Choose(gtx, choice, 22, kit.CaptionSize, strconv.Itoa(active), focused, options)
 }
 
 func (ui *UI) layoutMultiRenameCounterControl(th *material.Theme, gtx layout.Context, st *multiRenameState) layout.Dimensions {
@@ -1254,7 +1146,7 @@ func (ui *UI) layoutMultiRenameCounterControl(th *material.Theme, gtx layout.Con
 	}
 	return layout.Flex{Axis: layout.Horizontal, Alignment: layout.End}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return fixedWidth(gtx, gtx.Dp(unit.Dp(132)), func(gtx layout.Context) layout.Dimensions {
+			return kit.FixedWidth(gtx, gtx.Dp(unit.Dp(132)), func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 					layout.Rigid(ui.multiRenameGroupLabel(th, "Dynamic element")),
 					layout.Rigid(layout.Spacer{Height: unit.Dp(4)}.Layout),
@@ -1266,19 +1158,19 @@ func (ui *UI) layoutMultiRenameCounterControl(th *material.Theme, gtx layout.Con
 		}),
 		layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return fixedWidth(gtx, gtx.Dp(unit.Dp(58)), func(gtx layout.Context) layout.Dimensions {
+			return kit.FixedWidth(gtx, gtx.Dp(unit.Dp(58)), func(gtx layout.Context) layout.Dimensions {
 				return ui.layoutSSHField(th, gtx, "Start", &st.startEdit, "1", st.sequence.Value && !st.running, st.focus == multiRenameFocusCounterStart || gtx.Focused(&st.startEdit))
 			})
 		}),
 		layout.Rigid(layout.Spacer{Width: unit.Dp(6)}.Layout),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return fixedWidth(gtx, gtx.Dp(unit.Dp(58)), func(gtx layout.Context) layout.Dimensions {
+			return kit.FixedWidth(gtx, gtx.Dp(unit.Dp(58)), func(gtx layout.Context) layout.Dimensions {
 				return ui.layoutSSHField(th, gtx, "Step", &st.stepEdit, "1", st.sequence.Value && !st.running, st.focus == multiRenameFocusCounterStep || gtx.Focused(&st.stepEdit))
 			})
 		}),
 		layout.Rigid(layout.Spacer{Width: unit.Dp(6)}.Layout),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return fixedWidth(gtx, gtx.Dp(unit.Dp(106)), func(gtx layout.Context) layout.Dimensions {
+			return kit.FixedWidth(gtx, gtx.Dp(unit.Dp(106)), func(gtx layout.Context) layout.Dimensions {
 				if !st.sequence.Value {
 					gtx = gtx.Disabled()
 				}
@@ -1300,7 +1192,7 @@ func (ui *UI) layoutMultiRenameCounterControl(th *material.Theme, gtx layout.Con
 				layout.Rigid(ui.multiRenameGroupLabel(th, "Counter position")),
 				layout.Rigid(layout.Spacer{Height: unit.Dp(2)}.Layout),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return ui.layoutMultiRenameTabs(th, gtx, []string{"Before name", "After name"}, st.positionClicks[:], placementActive, &st.positionTabsAnim, "position", st.focus == multiRenameFocusCounterPosition)
+					return ui.layoutIndexTabs(th, gtx, []string{"Before name", "After name"}, st.positionClicks[:], placementActive, &st.positionTabsAnim, st.focus == multiRenameFocusCounterPosition)
 				}),
 			)
 		}),
@@ -1314,11 +1206,11 @@ func (ui *UI) layoutMultiRenamePreview(th *material.Theme, gtx layout.Context, s
 			lbl.Font.Typeface = ui.interfaceTypeface()
 			lbl.Font.Weight = font.Bold
 			lbl.TextSize = ui.scaleDialogFontSize(9)
-			lbl.Color = hintColor
+			lbl.Color = kit.Colors().TextHint
 			return lbl.Layout(gtx)
 		}
 	}
-	return fillFlatBox(gtx, color.NRGBA{R: 24, G: 24, B: 24, A: 255}, color.NRGBA{R: 255, G: 255, B: 255, A: 20}, func(gtx layout.Context) layout.Dimensions {
+	return kit.FillFlat(gtx, kit.Colors().Panel, kit.Colors().Border, func(gtx layout.Context) layout.Dimensions {
 		return layout.Inset{Left: unit.Dp(7), Right: unit.Dp(7), Top: unit.Dp(5), Bottom: unit.Dp(5)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -1326,12 +1218,11 @@ func (ui *UI) layoutMultiRenamePreview(th *material.Theme, gtx layout.Context, s
 				}),
 				layout.Rigid(layout.Spacer{Height: unit.Dp(4)}.Layout),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					paint.FillShape(gtx.Ops, color.NRGBA{R: 255, G: 255, B: 255, A: 18}, clip.Rect(image.Rect(0, 0, gtx.Constraints.Max.X, 1)).Op())
-					return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, 1)}
+					return kit.Divider(gtx)
 				}),
 				layout.Rigid(layout.Spacer{Height: unit.Dp(3)}.Layout),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return fixedHeight(gtx, gtx.Dp(unit.Dp(180)), func(gtx layout.Context) layout.Dimensions {
+					return kit.FixedHeight(gtx, gtx.Dp(unit.Dp(180)), func(gtx layout.Context) layout.Dimensions {
 						return material.List(th, &st.previewList).Layout(gtx, len(st.targets), func(gtx layout.Context, i int) layout.Dimensions {
 							target := st.targets[i]
 							changed := target.newName != target.oldName
@@ -1340,9 +1231,9 @@ func (ui *UI) layoutMultiRenamePreview(th *material.Theme, gtx layout.Context, s
 									lbl := material.Body2(th, text)
 									lbl.Font.Typeface = ui.interfaceTypeface()
 									lbl.TextSize = ui.scaleDialogFontSize(9)
-									lbl.Color = color.NRGBA{R: 185, G: 185, B: 185, A: 255}
+									lbl.Color = kit.Colors().TextMuted
 									if changedCell {
-										lbl.Color = color.NRGBA{R: 225, G: 225, B: 225, A: 255}
+										lbl.Color = kit.Colors().TextStrong
 									}
 									lbl.MaxLines = 1
 									lbl.Truncator = "…"
@@ -1354,7 +1245,7 @@ func (ui *UI) layoutMultiRenamePreview(th *material.Theme, gtx layout.Context, s
 									arrow := material.Caption(th, "→")
 									arrow.Font.Typeface = ui.interfaceTypeface()
 									arrow.TextSize = ui.scaleDialogFontSize(9)
-									arrow.Color = hintColor
+									arrow.Color = kit.Colors().TextHint
 									return layout.Inset{Left: unit.Dp(5), Right: unit.Dp(5)}.Layout(gtx, arrow.Layout)
 								}), layout.Flexed(1, cell(target.newName, changed)))
 							})

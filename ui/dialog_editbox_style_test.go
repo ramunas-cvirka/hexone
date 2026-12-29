@@ -5,6 +5,7 @@ package ui
 
 import (
 	"errors"
+	"hexone/ui/kit"
 	"image"
 	"testing"
 
@@ -71,13 +72,13 @@ func TestEditorContextMenuPasteTargetsRightClickedEditor(t *testing.T) {
 			gtx2.Constraints = layout.Constraints{
 				Max: image.Pt(gtx.Constraints.Max.X, gtx.Constraints.Max.Y-y),
 			}
-			dims := ui.layoutEditorWithContextMenu(th, gtx2, id, ed, true, func(gtx layout.Context) layout.Dimensions {
+			dims := ui.layoutEditorWithContextMenu(gtx2, id, ed, true, func(gtx layout.Context) layout.Dimensions {
 				me := material.Editor(th, ed, "")
 				me.Font.Typeface = ui.mainTypeface()
 				me.TextSize = scaleConfigFontSize(ui.fmCfg, 10)
-				me.Color = txtColor
-				me.HintColor = hintColor
-				return layoutNeutralEditorBox(gtx, gtx.Focused(ed), true, me.Layout)
+				me.Color = kit.Colors().Text
+				me.HintColor = kit.Colors().TextHint
+				return kit.Field(gtx, gtx.Focused(ed), true, me.Layout)
 			})
 			off.Pop()
 			rects[id] = image.Rectangle{Min: image.Pt(0, y), Max: image.Pt(dims.Size.X, y+dims.Size.Y)}
@@ -273,7 +274,7 @@ func TestEditorContextMenuOpenTargetsRightClickedBoxWithoutEditorWidget(t *testi
 			gtx2.Constraints = layout.Constraints{
 				Max: image.Pt(gtx.Constraints.Max.X, gtx.Constraints.Max.Y-y),
 			}
-			dims := ui.layoutEditorWithContextMenu(th, gtx2, id, ed, true, func(gtx layout.Context) layout.Dimensions {
+			dims := ui.layoutEditorWithContextMenu(gtx2, id, ed, true, func(gtx layout.Context) layout.Dimensions {
 				return layout.Dimensions{Size: image.Pt(80, 20)}
 			})
 			off.Pop()

@@ -197,7 +197,6 @@ func TestHeadlessFileOperationDialogs(t *testing.T) {
 					pane:       0,
 					baseDir:    "/srv/data/releases",
 					kind:       fileCreateKindFolder,
-					kindPrev:   fileCreateKindFolder,
 					targetPath: "/srv/data/releases/2026-07-13",
 					focus:      fileCreateDialogFocusName,
 					kindFocus:  fileCreateKindFolder,

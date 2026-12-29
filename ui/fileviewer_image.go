@@ -4,6 +4,7 @@
 package ui
 
 import (
+	"hexone/ui/kit"
 	"image"
 	"math"
 	"time"
@@ -37,17 +38,15 @@ type imagePreviewView struct {
 	hTrackRect   image.Rectangle
 	hThumbRect   image.Rectangle
 
-	zoom        float32
-	zoomReady   bool
-	alignTop    bool
-	scrollX     int
-	scrollY     int
-	visualX     float32
-	visualY     float32
-	visualReady bool
-	visualAt    time.Time
-	wheelCarryX float32
-	wheelCarryY float32
+	zoom      float32
+	zoomReady bool
+	alignTop  bool
+	scrollX   int
+	scrollY   int
+	glideX    kit.Glide
+	glideY    kit.Glide
+	wheelX    kit.Wheel
+	wheelY    kit.Wheel
 
 	hoverVTrack bool
 	hoverVThumb bool
@@ -104,12 +103,8 @@ func (v *imagePreviewView) reset() {
 	v.alignTop = false
 	v.scrollX = 0
 	v.scrollY = 0
-	v.visualX = 0
-	v.visualY = 0
-	v.visualReady = false
-	v.visualAt = time.Time{}
-	v.wheelCarryX = 0
-	v.wheelCarryY = 0
+	v.glideX, v.glideY = kit.Glide{}, kit.Glide{}
+	v.wheelX, v.wheelY = kit.Wheel{}, kit.Wheel{}
 	v.hoverVTrack = false
 	v.hoverVThumb = false
 	v.hoverHTrack = false
@@ -237,121 +232,37 @@ func (v *imagePreviewView) syncVisualScroll() {
 	if v == nil {
 		return
 	}
-	v.visualX = float32(v.scrollX)
-	v.visualY = float32(v.scrollY)
-	v.visualReady = true
-	v.visualAt = time.Time{}
-}
-
-func (v *imagePreviewView) smoothJumpLimit() float32 {
-	if v == nil {
-		return float32(fileViewerImageKeyStepPx * 6)
-	}
-	limit := float32(fileViewerImageKeyStepPx * 6)
-	if view := float32(v.viewportRect.Dx()) * 0.75; view > limit {
-		limit = view
-	}
-	if view := float32(v.viewportRect.Dy()) * 0.75; view > limit {
-		limit = view
-	}
-	return limit
+	v.glideX.JumpTo(float64(v.scrollX))
+	v.glideY.JumpTo(float64(v.scrollY))
 }
 
 func (v *imagePreviewView) prepareVisualScroll(now time.Time, smooth bool, img image.Image) bool {
 	if v == nil {
 		return false
 	}
-	targetX := float32(v.scrollX)
-	targetY := float32(v.scrollY)
-	if !v.visualReady {
-		v.visualX = targetX
-		v.visualY = targetY
-		v.visualReady = true
-		v.visualAt = now
-		return false
-	}
-	if !smooth || v.vDragging || v.hDragging || v.panning {
-		v.visualX = targetX
-		v.visualY = targetY
-		v.visualAt = now
-		return false
-	}
-	if float32Abs(targetX-v.visualX) > v.smoothJumpLimit() || float32Abs(targetY-v.visualY) > v.smoothJumpLimit() {
-		v.visualX = targetX
-		v.visualY = targetY
-		v.visualAt = now
-		return false
-	}
-	if v.visualAt.IsZero() {
-		v.visualAt = now
-	}
-	dt := now.Sub(v.visualAt)
-	if dt < 0 {
-		dt = 0
-	}
-	if dt > 120*time.Millisecond {
-		v.visualX = targetX
-		v.visualY = targetY
-		v.visualAt = now
-		return false
-	}
-	if dt == 0 && (targetX != v.visualX || targetY != v.visualY) {
-		dt = streamSmoothTick
-	}
-	if dt > 0 {
-		blend := float32(1 - math.Exp(-float64(dt)/float64(streamSmoothTau)))
-		blend = clamp01(blend)
-		v.visualX += (targetX - v.visualX) * blend
-		v.visualY += (targetY - v.visualY) * blend
-	}
-	v.visualAt = now
+	smooth = smooth && !v.vDragging && !v.hDragging && !v.panning
+	view := max(v.viewportRect.Dx(), v.viewportRect.Dy())
+	reach := glideReach(smooth, fileViewerImageKeyStepPx*6, view)
+	moving := v.glideX.Follow(float64(v.scrollX), now, reach)
+	moving = v.glideY.Follow(float64(v.scrollY), now, reach) || moving
 	maxX, maxY := v.maxScroll(img)
-	if v.visualX < 0 {
-		v.visualX = 0
-	}
-	if v.visualY < 0 {
-		v.visualY = 0
-	}
-	if v.visualX > float32(maxX) {
-		v.visualX = float32(maxX)
-	}
-	if v.visualY > float32(maxY) {
-		v.visualY = float32(maxY)
-	}
-	if float32Abs(targetX-v.visualX) < streamSmoothSnapEpsilon && float32Abs(targetY-v.visualY) < streamSmoothSnapEpsilon {
-		v.visualX = targetX
-		v.visualY = targetY
-		return false
-	}
-	return true
+	v.glideX.Limit(float64(maxX))
+	v.glideY.Limit(float64(maxY))
+	return moving
 }
 
 func (v *imagePreviewView) displayScroll(img image.Image) (int, int) {
 	if v == nil {
 		return 0, 0
 	}
-	x := v.scrollX
-	y := v.scrollY
-	if v.visualReady {
-		x = int(math.Round(float64(v.visualX)))
-		y = int(math.Round(float64(v.visualY)))
-	}
-	if x < 0 {
-		x = 0
-	}
-	if y < 0 {
-		y = 0
-	}
+	endX, endY := math.Inf(1), math.Inf(1)
 	if img != nil {
 		maxX, maxY := v.maxScroll(img)
-		if x > maxX {
-			x = maxX
-		}
-		if y > maxY {
-			y = maxY
-		}
+		endX, endY = float64(maxX), float64(maxY)
 	}
-	return x, y
+	x := v.glideX.Shown(float64(v.scrollX), endX)
+	y := v.glideY.Shown(float64(v.scrollY), endY)
+	return int(math.Round(x)), int(math.Round(y))
 }
 
 func (v *imagePreviewView) scrollByPixels(img image.Image, dx, dy int) bool {
@@ -506,22 +417,15 @@ func (v *imagePreviewView) requestDownscale(src image.Image, zoom float32) {
 }
 
 func (v *imagePreviewView) scrollWheelYStep(img image.Image, delta float32) (bool, bool) {
-	if v == nil || delta == 0 {
+	if v == nil {
 		return false, false
 	}
-	if (delta > 0 && v.wheelCarryY < 0) || (delta < 0 && v.wheelCarryY > 0) {
-		v.wheelCarryY = 0
-	}
-	v.wheelCarryY += delta * fileViewerImageWheelStepPx
-	step := int(v.wheelCarryY)
+	step := v.wheelY.Steps(delta * fileViewerImageWheelStepPx)
 	if step == 0 {
 		return false, false
 	}
-	v.wheelCarryY -= float32(step)
-	if v.scrollByPixels(img, 0, step) {
-		return true, false
-	}
-	return false, true
+	changed := v.scrollByPixels(img, 0, step)
+	return changed, !changed
 }
 
 func (v *imagePreviewView) scrollWheelY(img image.Image, delta float32) bool {
@@ -530,19 +434,11 @@ func (v *imagePreviewView) scrollWheelY(img image.Image, delta float32) bool {
 }
 
 func (v *imagePreviewView) scrollWheelX(img image.Image, delta float32) bool {
-	if v == nil || delta == 0 {
+	if v == nil {
 		return false
 	}
-	if (delta > 0 && v.wheelCarryX < 0) || (delta < 0 && v.wheelCarryX > 0) {
-		v.wheelCarryX = 0
-	}
-	v.wheelCarryX += delta * fileViewerImageWheelStepPx
-	step := int(v.wheelCarryX)
-	if step == 0 {
-		return false
-	}
-	v.wheelCarryX -= float32(step)
-	return v.scrollByPixels(img, step, 0)
+	step := v.wheelX.Steps(delta * fileViewerImageWheelStepPx)
+	return step != 0 && v.scrollByPixels(img, step, 0)
 }
 
 func (v *imagePreviewView) computeLayout(size image.Point, inset, verticalScrollbarPx, horizontalScrollbarPx int, img image.Image) {
@@ -625,7 +521,7 @@ func (v *imagePreviewView) computeScrollbars(content image.Point, verticalScroll
 			track.Max.Y = track.Min.Y + 1
 		}
 		v.vTrackRect = track
-		v.vThumbRect = viewerImagePreviewThumbRect(track, v.viewportRect.Dy(), content.Y, displayY, true)
+		v.vThumbRect = kit.Thumb(track, layout.Vertical, int64(v.viewportRect.Dy()), int64(content.Y), float64(displayY))
 	}
 	if needH && horizontalScrollbarPx > 0 {
 		track := image.Rect(v.surfaceRect.Min.X, v.viewportRect.Max.Y, v.viewportRect.Max.X, v.surfaceRect.Max.Y)
@@ -636,64 +532,18 @@ func (v *imagePreviewView) computeScrollbars(content image.Point, verticalScroll
 			track.Max.Y = track.Min.Y + 1
 		}
 		v.hTrackRect = track
-		v.hThumbRect = viewerImagePreviewThumbRect(track, v.viewportRect.Dx(), content.X, displayX, false)
+		v.hThumbRect = kit.Thumb(track, layout.Horizontal, int64(v.viewportRect.Dx()), int64(content.X), float64(displayX))
 	}
-}
-
-func viewerImagePreviewThumbRect(track image.Rectangle, visible, total, scroll int, vertical bool) image.Rectangle {
-	return viewerScrollbarThumbForScroll(track, visible, total, float64(scroll), vertical)
-}
-
-func (v *imagePreviewView) verticalThumbGrabY(pos image.Point) int {
-	if v == nil || v.vThumbRect.Dy() <= 0 {
-		return 0
-	}
-	grab := pos.Y - v.vThumbRect.Min.Y
-	if grab < 0 {
-		grab = 0
-	}
-	if grab > v.vThumbRect.Dy() {
-		grab = v.vThumbRect.Dy()
-	}
-	return grab
-}
-
-func (v *imagePreviewView) horizontalThumbGrabX(pos image.Point) int {
-	if v == nil || v.hThumbRect.Dx() <= 0 {
-		return 0
-	}
-	grab := pos.X - v.hThumbRect.Min.X
-	if grab < 0 {
-		grab = 0
-	}
-	if grab > v.hThumbRect.Dx() {
-		grab = v.hThumbRect.Dx()
-	}
-	return grab
 }
 
 func (v *imagePreviewView) setScrollFromVerticalDrag(img image.Image, posY, grab int) bool {
-	if v == nil || img == nil || v.vTrackRect.Dy() <= 0 || v.vThumbRect.Dy() <= 0 {
+	if v == nil || img == nil {
 		return false
 	}
-	content := v.contentSize(img)
-	maxScroll := max(0, content.Y-v.viewportRect.Dy())
-	if maxScroll <= 0 {
-		return false
-	}
-	maxTravel := v.vTrackRect.Dy() - v.vThumbRect.Dy()
-	if maxTravel <= 0 {
-		return false
-	}
-	travel := posY - v.vTrackRect.Min.Y - grab
-	if travel < 0 {
-		travel = 0
-	}
-	if travel > maxTravel {
-		travel = maxTravel
-	}
-	next := int(float32(travel) / float32(maxTravel) * float32(maxScroll))
-	if next == v.scrollY {
+	at, ok := kit.ThumbDrag(v.vTrackRect, v.vThumbRect, layout.Vertical, image.Pt(0, posY), grab)
+	_, end := v.maxScroll(img)
+	next := int(at * float64(end))
+	if !ok || next == v.scrollY {
 		return false
 	}
 	v.scrollY = next
@@ -701,27 +551,13 @@ func (v *imagePreviewView) setScrollFromVerticalDrag(img image.Image, posY, grab
 }
 
 func (v *imagePreviewView) setScrollFromHorizontalDrag(img image.Image, posX, grab int) bool {
-	if v == nil || img == nil || v.hTrackRect.Dx() <= 0 || v.hThumbRect.Dx() <= 0 {
+	if v == nil || img == nil {
 		return false
 	}
-	content := v.contentSize(img)
-	maxScroll := max(0, content.X-v.viewportRect.Dx())
-	if maxScroll <= 0 {
-		return false
-	}
-	maxTravel := v.hTrackRect.Dx() - v.hThumbRect.Dx()
-	if maxTravel <= 0 {
-		return false
-	}
-	travel := posX - v.hTrackRect.Min.X - grab
-	if travel < 0 {
-		travel = 0
-	}
-	if travel > maxTravel {
-		travel = maxTravel
-	}
-	next := int(float32(travel) / float32(maxTravel) * float32(maxScroll))
-	if next == v.scrollX {
+	at, ok := kit.ThumbDrag(v.hTrackRect, v.hThumbRect, layout.Horizontal, image.Pt(posX, 0), grab)
+	end, _ := v.maxScroll(img)
+	next := int(at * float64(end))
+	if !ok || next == v.scrollX {
 		return false
 	}
 	v.scrollX = next
@@ -773,7 +609,7 @@ func (ui *UI) layoutImageOutputView(_ *material.Theme, gtx layout.Context, st *f
 	animating := v.prepareVisualScroll(gtx.Now, viewerSmoothScrolling(ui.fmCfg), st.imagePreview)
 	v.computeLayout(size, 0, scrollbarPx, scrollbarPx, st.imagePreview)
 	if animating {
-		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(streamSmoothTick)})
+		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(kit.GlideTick)})
 	}
 	ui.paintImagePreview(gtx, st)
 	if v.downscaleBusy {
@@ -847,7 +683,7 @@ func (ui *UI) handleImagePreviewEvents(gtx layout.Context, st *fileViewerState) 
 			case viewerPointInRect(pos, v.vTrackRect):
 				v.vDragging = true
 				v.vDragID = pe.PointerID
-				v.vDragGrab = v.verticalThumbGrabY(pos)
+				v.vDragGrab = kit.ThumbGrab(v.vThumbRect, layout.Vertical, pos)
 				gtx.Execute(pointer.GrabCmd{Tag: &v.pointerTag, ID: pe.PointerID})
 				if v.setScrollFromVerticalDrag(st.imagePreview, pos.Y, v.vDragGrab) {
 					st.markUserBrowsing(gtx.Now)
@@ -855,7 +691,7 @@ func (ui *UI) handleImagePreviewEvents(gtx layout.Context, st *fileViewerState) 
 			case viewerPointInRect(pos, v.hTrackRect):
 				v.hDragging = true
 				v.hDragID = pe.PointerID
-				v.hDragGrab = v.horizontalThumbGrabX(pos)
+				v.hDragGrab = kit.ThumbGrab(v.hThumbRect, layout.Horizontal, pos)
 				gtx.Execute(pointer.GrabCmd{Tag: &v.pointerTag, ID: pe.PointerID})
 				if v.setScrollFromHorizontalDrag(st.imagePreview, pos.X, v.hDragGrab) {
 					st.markUserBrowsing(gtx.Now)
@@ -1011,8 +847,8 @@ func (ui *UI) paintFileViewerImageBackdrop(gtx layout.Context, size image.Point)
 		return
 	}
 	theme := ui.fileViewerTheme()
-	base := mixNRGBA(theme.PanelBg, theme.HeaderBg, 0.12)
-	base = mixNRGBA(base, theme.CommandBg, 0.08)
+	base := kit.Mix(theme.PanelBg, theme.HeaderBg, 0.12)
+	base = kit.Mix(base, theme.CommandBg, 0.08)
 	defer clip.Rect(image.Rectangle{Max: size}).Push(gtx.Ops).Pop()
 	paint.FillShape(gtx.Ops, base, clip.Rect(image.Rectangle{Max: size}).Op())
 }

@@ -22,10 +22,11 @@ func TestBundledFontsLoadOnDemand(t *testing.T) {
 	defer ui.Close()
 	th := ui.NewTheme()
 	f := ui.fonts
-	if len(f.faces) != 4 {
-		t.Fatalf("startup loaded %d faces, want 4", len(f.faces))
+	if len(f.faces) != 5 {
+		t.Fatalf("startup loaded %d faces, want 5", len(f.faces))
 	}
-	for _, face := range []font.Font{regular(ui.mainTypeface()), bold(ui.mainTypeface()), regular(ui.tabStripTypeface()), regular(ui.currentDirTypeface())} {
+	fallback := bold(resources.BundledFontFamilyIosevkaNerdFontMono)
+	for _, face := range []font.Font{regular(ui.mainTypeface()), bold(ui.mainTypeface()), regular(ui.tabStripTypeface()), regular(ui.currentDirTypeface()), fallback} {
 		if f.faces[face].data == nil {
 			t.Fatalf("missing startup face %v", face)
 		}
@@ -37,7 +38,7 @@ func TestBundledFontsLoadOnDemand(t *testing.T) {
 		t.Fatal("unchanged frame rebuilt the shaper")
 	}
 	preview := f.previewShaper()
-	if preview == th.Shaper || len(f.faces) != 4 {
+	if preview == th.Shaper || len(f.faces) != 5 {
 		t.Fatal("preview modified the main collection")
 	}
 	for _, family := range resources.BundledFontFamilies() {
@@ -48,7 +49,7 @@ func TestBundledFontsLoadOnDemand(t *testing.T) {
 		}
 	}
 	f.ensure(th, regular(ui.terminalBaseTypeface()), bold(ui.terminalBaseTypeface()))
-	if len(f.faces) != 6 || th.Shaper == original || first != f.faces[regular(ui.mainTypeface())] {
+	if len(f.faces) != 7 || th.Shaper == original || first != f.faces[regular(ui.mainTypeface())] {
 		t.Fatal("adding the terminal should reuse the parsed pane font")
 	}
 	previous := th.Shaper
@@ -56,7 +57,7 @@ func TestBundledFontsLoadOnDemand(t *testing.T) {
 	ui.typeface = font.Typeface(cfg.General.Typeface)
 	cfg.Interface.Typeface = cfg.General.Typeface
 	ui.syncThemeRuntime(th)
-	if th.Shaper == previous || th.Face != font.Typeface(cfg.General.Typeface) || len(f.faces) != 4 {
+	if th.Shaper == previous || th.Face != font.Typeface(cfg.General.Typeface) || len(f.faces) != 5 {
 		t.Fatal("runtime font selection did not replace obsolete faces")
 	}
 }
@@ -71,7 +72,7 @@ func TestTerminalFontFallbackCoverage(t *testing.T) {
 	initial := th.Shaper
 	f := ui.fonts
 	f.ensureTerminalFallbacks(th, []TerminalCell{{Rune: 'A'}, {Rune: '\ue0b0'}, {Rune: 'λ', Bold: true}})
-	if th.Shaper != initial || len(f.faces) != 2 {
+	if th.Shaper != initial || len(f.faces) != 4 {
 		t.Fatal("ordinary prompt should not parse additional faces")
 	}
 	// Georgian letter On is present in Hack, but absent from the bundled FiraCode.
@@ -85,7 +86,7 @@ func TestTerminalFontFallbackCoverage(t *testing.T) {
 			t.Fatal("loaded fallback does not cover requested symbol")
 		}
 	}
-	if len(f.faces) != 4 {
+	if len(f.faces) != 6 {
 		t.Fatalf("parsed unrelated families: %v", f.faces)
 	}
 	next := th.Shaper

@@ -4,9 +4,11 @@
 package table
 
 import (
+	"hexone/ui/kit"
 	uitheme "hexone/ui/theme"
 	"image"
 	"image/color"
+	"math"
 	"sort"
 	"sync"
 	"time"
@@ -514,33 +516,6 @@ func (t *Table) ensureVisible(n int) {
 
 func fillRect(gtx layout.Context, c color.NRGBA, size image.Point) {
 	paint.FillShape(gtx.Ops, c, clip.Rect(image.Rectangle{Max: size}).Op())
-}
-
-func pointInRect(pos image.Point, rect image.Rectangle) bool {
-	return pos.X >= rect.Min.X && pos.X < rect.Max.X && pos.Y >= rect.Min.Y && pos.Y < rect.Max.Y
-}
-
-func scrollbarRadius(rect image.Rectangle) int {
-	r := rect.Dx()
-	if rect.Dy() < r {
-		r = rect.Dy()
-	}
-	r /= 2
-	if r < 1 {
-		r = 1
-	}
-	return r
-}
-
-func fillRoundedRect(gtx layout.Context, rect image.Rectangle, radius int, c color.NRGBA) {
-	if c.A == 0 || rect.Dx() <= 0 || rect.Dy() <= 0 {
-		return
-	}
-	if radius <= 0 {
-		paint.FillShape(gtx.Ops, c, clip.Rect(rect).Op())
-		return
-	}
-	paint.FillShape(gtx.Ops, c, clip.UniformRRect(rect, radius).Op(gtx.Ops))
 }
 
 func layoutCellLabel(gtx layout.Context, th *material.Theme, face font.Typeface, size unit.Sp, txt string, st CellStyle, align text.Alignment, hideIfTruncated bool) layout.Dimensions {
@@ -1326,7 +1301,7 @@ func (t *Table) CellRect(row, col, n int) (image.Rectangle, bool) {
 }
 
 func (t *Table) HitScrollbar(pos image.Point) bool {
-	return t != nil && t.scrollbarVisible && pointInRect(pos, t.scrollbarTrack)
+	return t != nil && t.scrollbarVisible && pos.In(t.scrollbarTrack)
 }
 
 func (t *Table) handleScrollbarEvents(gtx layout.Context, n int) bool {
@@ -1359,7 +1334,7 @@ func (t *Table) handleScrollbarEvents(gtx layout.Context, n int) bool {
 			}
 			t.scrollbarDragging = true
 			t.scrollbarDragID = pe.PointerID
-			t.scrollbarDragGrab = t.scrollbarThumbGrab(pos)
+			t.scrollbarDragGrab = kit.ThumbGrab(t.scrollbarThumb, t.scrollbarAxis, pos)
 			gtx.Execute(pointer.GrabCmd{Tag: &t.scrollbarTag, ID: pe.PointerID})
 			if t.setScrollFromScrollbarPos(pos, n) {
 				changed = true
@@ -1410,62 +1385,21 @@ func (t *Table) updateScrollbarHover(pos image.Point) bool {
 		return false
 	}
 	old := t.scrollbarHover
-	t.scrollbarHover = pointInRect(pos, t.scrollbarTrack)
+	t.scrollbarHover = pos.In(t.scrollbarTrack)
 	return old != t.scrollbarHover
-}
-
-func (t *Table) scrollbarThumbGrab(pos image.Point) int {
-	if t == nil || t.scrollbarThumb.Empty() {
-		return 0
-	}
-	if pointInRect(pos, t.scrollbarThumb) {
-		if t.scrollbarAxis == layout.Horizontal {
-			return pos.X - t.scrollbarThumb.Min.X
-		}
-		return pos.Y - t.scrollbarThumb.Min.Y
-	}
-	if t.scrollbarAxis == layout.Horizontal {
-		return t.scrollbarThumb.Dx() / 2
-	}
-	return t.scrollbarThumb.Dy() / 2
 }
 
 func (t *Table) setScrollFromScrollbarPos(pos image.Point, n int) bool {
 	items, visible, maxFirst := t.scrollbarMetrics(n)
-	if items <= 0 || visible <= 0 || maxFirst <= 0 || t.scrollbarTrack.Empty() || t.scrollbarThumb.Empty() {
+	if items <= 0 || visible <= 0 || maxFirst <= 0 {
 		return false
 	}
 
-	trackLen := t.scrollbarTrack.Dy()
-	thumbLen := t.scrollbarThumb.Dy()
-	coord := pos.Y
-	trackStart := t.scrollbarTrack.Min.Y
-	if t.scrollbarAxis == layout.Horizontal {
-		trackLen = t.scrollbarTrack.Dx()
-		thumbLen = t.scrollbarThumb.Dx()
-		coord = pos.X
-		trackStart = t.scrollbarTrack.Min.X
-	}
-	travel := trackLen - thumbLen
-	if travel <= 0 {
+	at, ok := kit.ThumbDrag(t.scrollbarTrack, t.scrollbarThumb, t.scrollbarAxis, pos, t.scrollbarDragGrab)
+	if !ok {
 		return false
 	}
-
-	drag := coord - trackStart - t.scrollbarDragGrab
-	if drag < 0 {
-		drag = 0
-	}
-	if drag > travel {
-		drag = travel
-	}
-	first := int(float32(drag)/float32(travel)*float32(maxFirst) + 0.5)
-	if first < 0 {
-		first = 0
-	}
-	if first > maxFirst {
-		first = maxFirst
-	}
-
+	first := int(math.Round(at * float64(maxFirst)))
 	if t.List.Position.First == first && t.List.Position.Offset == 0 {
 		return false
 	}
@@ -1546,62 +1480,8 @@ func (t *Table) setScrollbarGeometry(gtx layout.Context, axis layout.Axis, track
 		t.List.Position.Offset = 0
 	}
 
-	trackLen := track.Dy()
-	minorLen := track.Dx()
-	if axis == layout.Horizontal {
-		trackLen = track.Dx()
-		minorLen = track.Dy()
-	}
-	if trackLen <= 0 || minorLen <= 0 {
-		return
-	}
-
-	minThumb := gtx.Dp(t.ScrollbarMinThumb)
-	if minThumb < 14 {
-		minThumb = 14
-	}
-	if minThumb > trackLen {
-		minThumb = trackLen
-	}
-	thumbLen := int(float32(trackLen) * float32(visible) / float32(items))
-	if thumbLen < minThumb {
-		thumbLen = minThumb
-	}
-	if thumbLen > trackLen {
-		thumbLen = trackLen
-	}
-
-	travel := trackLen - thumbLen
-	thumbPos := 0
-	if travel > 0 && maxFirst > 0 {
-		thumbPos = int(float32(t.List.Position.First)/float32(maxFirst)*float32(travel) + 0.5)
-	}
-	if thumbPos < 0 {
-		thumbPos = 0
-	}
-	if thumbPos > travel {
-		thumbPos = travel
-	}
-
-	pad := minorLen / 4
-	if pad < 1 {
-		pad = 1
-	}
-	if pad*2 >= minorLen {
-		pad = 0
-	}
-	thumb := track
-	if axis == layout.Horizontal {
-		thumb.Min.X = track.Min.X + thumbPos
-		thumb.Max.X = thumb.Min.X + thumbLen
-		thumb.Min.Y += pad
-		thumb.Max.Y -= pad
-	} else {
-		thumb.Min.X += pad
-		thumb.Max.X -= pad
-		thumb.Min.Y = track.Min.Y + thumbPos
-		thumb.Max.Y = thumb.Min.Y + thumbLen
-	}
+	least := max(gtx.Dp(t.ScrollbarMinThumb), 14)
+	thumb := kit.ThumbOfLeast(least, track, axis, int64(visible), int64(items), float64(t.List.Position.First))
 	if thumb.Empty() {
 		return
 	}
@@ -1625,10 +1505,8 @@ func (t *Table) paintScrollbar(gtx layout.Context) {
 		thumbColor = t.ScrollbarThumbDrag
 	}
 
-	trackRadius := scrollbarRadius(t.scrollbarTrack)
-	thumbRadius := scrollbarRadius(t.scrollbarThumb)
-	fillRoundedRect(gtx, t.scrollbarTrack, trackRadius, trackColor)
-	fillRoundedRect(gtx, t.scrollbarThumb, thumbRadius, thumbColor)
+	kit.FillPill(gtx, t.scrollbarTrack, trackColor)
+	kit.FillPill(gtx, t.scrollbarThumb, thumbColor)
 }
 
 func (t *Table) applyScrollbarCursor(gtx layout.Context) {
@@ -1840,6 +1718,33 @@ func applyRowForeground(st CellStyle, fg *color.NRGBA) CellStyle {
 	return st
 }
 
+// fitToRow makes the colours that a cell keeps on a highlighted row readable
+// there: they are chosen for the plain background.
+func fitToRow(st CellStyle, icon LeadingIcon, bg color.NRGBA, fg *color.NRGBA) (CellStyle, LeadingIcon) {
+	if bg.A != 255 {
+		return st, icon
+	}
+	fit := func(ink color.NRGBA) color.NRGBA {
+		if ink.A == 0 || kit.Contrast(ink, bg) >= 4.5 {
+			return ink
+		}
+		if fg != nil && kit.Contrast(*fg, bg) >= 4.5 {
+			return *fg
+		}
+		return kit.Readable(ink, bg, 4.5)
+	}
+	if st.PreserveColor {
+		st.Color = fit(st.Color)
+	}
+	if st.SuffixPreserveColor {
+		st.SuffixColor = fit(st.SuffixColor)
+	}
+	if icon.Color.A != 0 {
+		icon.Color = kit.Readable(icon.Color, bg, 3)
+	}
+	return st, icon
+}
+
 func (t *Table) layoutFull(th *material.Theme, gtx layout.Context, m Model, n, rowHpx int) layout.Dimensions {
 	face := t.textTypeface(th)
 	cachedWidth := -1
@@ -1936,7 +1841,7 @@ func (t *Table) layoutFull(th *material.Theme, gtx layout.Context, m Model, n, r
 					if awareOK {
 						txt, st = aware.CellWithWidth(row, col, contentW)
 					}
-					st = applyRowForeground(st, fg)
+					st, icon = fitToRow(applyRowForeground(st, fg), icon, bg, fg)
 
 					align := text.Start
 					switch c.Align {
@@ -2227,7 +2132,7 @@ func (t *Table) layoutBriefRow(th *material.Theme, gtx layout.Context, m Model, 
 			if aware, ok := m.(WidthAwareModel); ok {
 				txt, st = aware.CellWithWidth(row, 0, contentW)
 			}
-			st = applyRowForeground(st, fg)
+			st, icon = fitToRow(applyRowForeground(st, fg), icon, bg, fg)
 
 			cellGtx := gtx
 			cellGtx.Constraints = layout.Exact(image.Pt(maxW, cellH))

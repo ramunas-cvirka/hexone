@@ -7,21 +7,16 @@ import (
 	"errors"
 	"fmt"
 	"hexone/filesys"
-	"image"
-	"image/color"
+	"hexone/ui/kit"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
-	"gioui.org/font"
 	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op"
-	"gioui.org/op/clip"
-	"gioui.org/op/paint"
-	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 )
@@ -79,7 +74,7 @@ type archiveExtractState struct {
 	overwriteClick    widget.Clickable
 	overwriteAllClick widget.Clickable
 	abortClick        widget.Clickable
-	actionsAnim       segmentedAnimState
+	actionsAnim       kit.Anim
 }
 
 func buildArchiveExtractPlans(archivePath, dstDir string) (string, string, []archiveExtractPlan, int, error) {
@@ -720,7 +715,7 @@ func (ui *UI) layoutArchiveExtractConflictDialog(th *material.Theme, gtx layout.
 			case key.NameEscape:
 				ui.resolveArchiveExtractConflict(archiveExtractDecisionAbort)
 			case key.NameEnter, key.NameReturn:
-				st.actionsAnim.setPulse("overwrite", gtx.Now)
+				st.actionsAnim.SetPulse("overwrite", gtx.Now)
 				ui.resolveArchiveExtractConflict(archiveExtractDecisionOverwrite)
 			}
 		}
@@ -731,162 +726,48 @@ func (ui *UI) layoutArchiveExtractConflictDialog(th *material.Theme, gtx layout.
 		return layout.Dimensions{}
 	}
 	if st.overwriteClick.Clicked(gtx) {
-		st.actionsAnim.setPulse("overwrite", gtx.Now)
+		st.actionsAnim.SetPulse("overwrite", gtx.Now)
 		ui.resolveArchiveExtractConflict(archiveExtractDecisionOverwrite)
 		return layout.Dimensions{}
 	}
 	if st.overwriteAllClick.Clicked(gtx) {
-		st.actionsAnim.setPulse("overwrite-all", gtx.Now)
+		st.actionsAnim.SetPulse("overwrite-all", gtx.Now)
 		ui.resolveArchiveExtractConflict(archiveExtractDecisionOverwriteAll)
 		return layout.Dimensions{}
 	}
 	if st.abortClick.Clicked(gtx) {
-		st.actionsAnim.setPulse("abort", gtx.Now)
+		st.actionsAnim.SetPulse("abort", gtx.Now)
 		ui.resolveArchiveExtractConflict(archiveExtractDecisionAbort)
 		return layout.Dimensions{}
 	}
 	for st.backdropClick.Clicked(gtx) {
 	}
 
-	hoverActionKey := ""
-	if st.overwriteClick.Hovered() {
-		hoverActionKey = "overwrite"
-	}
-	if st.overwriteAllClick.Hovered() {
-		hoverActionKey = "overwrite-all"
-	}
-	if st.abortClick.Hovered() {
-		hoverActionKey = "abort"
-	}
-	st.actionsAnim.setHover(hoverActionKey, gtx.Now)
-	hoverOverwrite, hoverAnimOverwrite := st.actionsAnim.hoverFill(gtx.Now, "overwrite")
-	hoverOverwriteAll, hoverAnimOverwriteAll := st.actionsAnim.hoverFill(gtx.Now, "overwrite-all")
-	hoverAbort, hoverAnimAbort := st.actionsAnim.hoverFill(gtx.Now, "abort")
-	pulseOverwrite, pulseAnimOverwrite := st.actionsAnim.pulseFill(gtx.Now, "overwrite")
-	pulseOverwriteAll, pulseAnimOverwriteAll := st.actionsAnim.pulseFill(gtx.Now, "overwrite-all")
-	pulseAbort, pulseAnimAbort := st.actionsAnim.pulseFill(gtx.Now, "abort")
-	if hoverAnimOverwrite || hoverAnimOverwriteAll || hoverAnimAbort || pulseAnimOverwrite || pulseAnimOverwriteAll || pulseAnimAbort {
-		gtx.Execute(op.InvalidateCmd{})
-	}
-
-	return st.backdropClick.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		defer clip.Rect(image.Rectangle{Max: gtx.Constraints.Max}).Push(gtx.Ops).Pop()
-		paint.FillShape(gtx.Ops, color.NRGBA{A: 120}, clip.Rect(image.Rectangle{Max: gtx.Constraints.Max}).Op())
-
-		paneRect := ui.filePaneRectForOverlay(gtx, st.pane)
-		width := gtx.Dp(unit.Dp(360))
-		maxWidth := paneRect.Dx() - gtx.Dp(unit.Dp(16))
-		if width > maxWidth {
-			width = maxWidth
-		}
-		if width < 260 {
-			width = 260
-		}
-
-		m := op.Record(gtx.Ops)
-		dialog := fixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
-			return fillRoundedBox(
-				gtx,
-				gtx.Dp(unit.Dp(filePaneOverlayCornerDp)),
-				color.NRGBA{R: 20, G: 20, B: 20, A: 252},
-				color.NRGBA{R: 255, G: 255, B: 255, A: 18},
-				func(gtx layout.Context) layout.Dimensions {
-					return layout.UniformInset(unit.Dp(8)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return ui.layoutArchiveExtractConflictBody(
-							th,
-							gtx,
-							st,
-							hoverOverwrite,
-							hoverOverwriteAll,
-							hoverAbort,
-							pulseOverwrite,
-							pulseOverwriteAll,
-							pulseAbort,
-						)
-					})
-				},
-			)
-		})
-		call := m.Stop()
-
-		x := paneRect.Min.X + (paneRect.Dx()-dialog.Size.X)/2
-		if x < 0 {
-			x = 0
-		}
-		y := paneRect.Min.Y + (paneRect.Dy()-dialog.Size.Y)/2
-		if y < 0 {
-			y = 0
-		}
-		offset := op.Offset(image.Pt(x, y)).Push(gtx.Ops)
-		call.Add(gtx.Ops)
-		offset.Pop()
-
-		return layout.Dimensions{Size: gtx.Constraints.Max, Baseline: dialog.Baseline}
+	return kit.Dialog{Area: ui.filePaneRectForOverlay(gtx, st.pane), Width: 360, MinWidth: 260}.Layout(gtx, &st.backdropClick, func(gtx layout.Context) layout.Dimensions {
+		return ui.layoutArchiveExtractConflictBody(th, gtx, st)
 	})
 }
 
-func (ui *UI) layoutArchiveExtractConflictBody(th *material.Theme, gtx layout.Context, st *archiveExtractState, hoverOverwrite, hoverOverwriteAll, hoverAbort, pulseOverwrite, pulseOverwriteAll, pulseAbort float32) layout.Dimensions {
-	title := material.Body1(th, "Extract here")
-	title.Font.Typeface = ui.interfaceTypeface()
-	title.Font.Weight = font.Bold
-	title.TextSize = ui.scaleDialogFontSize(12)
-	title.Color = txtColor
-
-	subtitle := material.Caption(th, "Destination already exists")
-	subtitle.Font.Typeface = ui.interfaceTypeface()
-	subtitle.TextSize = ui.scaleDialogFontSize(9)
-	subtitle.Color = hintColor
-
-	pathText := material.Body2(th, st.conflict.displayPath)
-	pathText.Font.Typeface = ui.interfaceTypeface()
-	pathText.TextSize = ui.scaleDialogFontSize(10)
-	pathText.Color = color.NRGBA{R: 220, G: 220, B: 220, A: 255}
-	pathText.MaxLines = 2
-	pathText.Truncator = "…"
-
-	hint := material.Caption(th, "Enter overwrites this item. Esc aborts.")
-	hint.Font.Typeface = ui.interfaceTypeface()
-	hint.TextSize = ui.scaleDialogFontSize(9)
-	hint.Color = color.NRGBA{R: 184, G: 184, B: 184, A: 255}
-
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+func (ui *UI) layoutArchiveExtractConflictBody(th *material.Theme, gtx layout.Context, st *archiveExtractState) layout.Dimensions {
+	colors := kit.Colors()
+	style := ui.dialogStyle(th)
+	where := style.Label(st.conflict.displayPath, kit.BodySize, colors.Text)
+	where.MaxLines = 2
+	where.Truncator = "…"
+	return style.Column(gtx, "Extract here", &st.closeClick,
+		style.Actions(&st.actionsAnim,
+			kit.Action{Key: "abort", Label: "Abort", Click: &st.abortClick},
+			kit.Action{Key: "overwrite-all", Label: "Overwrite all", Click: &st.overwriteAllClick},
+			kit.Action{Key: "overwrite", Label: "Overwrite", Click: &st.overwriteClick, Default: true},
+		),
+		layout.Rigid(style.Label("Destination already exists", kit.BodySize, colors.Warning).Layout),
+		kit.Gap(kit.SpaceS),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
-				layout.Flexed(1, title.Layout),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return ui.layoutFlatCloseButton(gtx, &st.closeClick, false)
-				}),
-			)
-		}),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(4)}.Layout),
-		layout.Rigid(subtitle.Layout),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(2)}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return fillRoundedBox(
-				gtx,
-				gtx.Dp(unit.Dp(filePaneControlCornerDp)),
-				color.NRGBA{R: 24, G: 24, B: 24, A: 255},
-				color.NRGBA{R: 255, G: 255, B: 255, A: 18},
-				func(gtx layout.Context) layout.Dimensions {
-					return layout.UniformInset(unit.Dp(4)).Layout(gtx, pathText.Layout)
-				},
-			)
-		}),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(4)}.Layout),
-		layout.Rigid(hint.Layout),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(8)}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return ui.layoutDialogActionTriple(
-					th, gtx,
-					&st.overwriteClick, "Overwrite", hoverOverwrite, pulseOverwrite, false,
-					&st.overwriteAllClick, "Overwrite all", hoverOverwriteAll, pulseOverwriteAll, false,
-					&st.abortClick, "Abort", hoverAbort, pulseAbort, false,
-					dialogActionVisualState{},
-					dialogActionVisualState{},
-					dialogActionVisualState{},
-				)
+			return kit.FillRounded(gtx, gtx.Dp(kit.CornerSmall), colors.Panel, colors.Border, func(gtx layout.Context) layout.Dimensions {
+				return layout.UniformInset(kit.SpaceS).Layout(gtx, where.Layout)
 			})
 		}),
+		kit.Gap(kit.SpaceS),
+		layout.Rigid(style.Caption("Enter overwrites this item. Esc aborts.").Layout),
 	)
 }

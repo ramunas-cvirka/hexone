@@ -6,6 +6,7 @@ package ui
 import (
 	resources "hexone"
 	"hexone/fm"
+	"hexone/ui/kit"
 	"image"
 	"path/filepath"
 	"testing"
@@ -118,13 +119,13 @@ func TestActivateFilePaneTabPreservesScrollAnchor(t *testing.T) {
 	ui := &UI{
 		fmCfg:        cfg,
 		filePanes:    []*filePaneState{tabs[3]},
-		filePaneTabs: []filePaneTabSet{{tabs: tabs, active: 3, scroll: 3}},
+		filePaneTabs: []filePaneTabSet{{tabs: tabs, active: 3, strip: kit.Strip{Scroll: 3}}},
 	}
 
 	if !ui.activateFilePaneTab(0, 2) {
 		t.Fatal("activateFilePaneTab should switch tabs")
 	}
-	if got, want := ui.filePaneTabs[0].scroll, 3; got != want {
+	if got, want := ui.filePaneTabs[0].strip.Scroll, 3; got != want {
 		t.Fatalf("scroll anchor=%d want preserved %d", got, want)
 	}
 }
@@ -221,9 +222,9 @@ func TestFilePaneTabStripReportsConnectedFrameGeometry(t *testing.T) {
 	separatorW := tabStripSeparatorWidth(gtx)
 	wantMin := widths[0] + separatorW
 	wantMax := wantMin + widths[1]
-	got := ui.filePaneTabs[0].geometry
-	if !got.activeVisible || got.activeMinX != wantMin || got.activeMaxX != wantMax {
-		t.Fatalf("active geometry=%+v want visible span [%d,%d)", got, wantMin, wantMax)
+	got := &ui.filePaneTabs[0].strip
+	if !got.ActiveVisible || got.ActiveFrom != wantMin || got.ActiveTo != wantMax {
+		t.Fatalf("active tab at [%d,%d), visible %t; want [%d,%d)", got.ActiveFrom, got.ActiveTo, got.ActiveVisible, wantMin, wantMax)
 	}
 
 	connectorGtx := gtx
@@ -499,7 +500,6 @@ func TestTabStripHeightGrowsWithConfiguredFont(t *testing.T) {
 }
 
 func TestFlatCloseButtonUsesCompactTabStyleGeometry(t *testing.T) {
-	ui := NewUI(fm.DefaultConfig())
 	var click widget.Clickable
 	var r input.Router
 	gtx := layout.Context{
@@ -511,7 +511,7 @@ func TestFlatCloseButtonUsesCompactTabStyleGeometry(t *testing.T) {
 		},
 	}
 
-	dims := ui.layoutFlatCloseButton(gtx, &click, false)
+	dims := kit.CloseButton(gtx, &click, false, false)
 	if want := image.Pt(20, 18); dims.Size != want {
 		t.Fatalf("flat close size=%v want %v", dims.Size, want)
 	}
@@ -790,7 +790,7 @@ func TestActivateTerminalTabPreservesScrollAnchor(t *testing.T) {
 		terminalTabs: terminalTabSet{
 			sessions: sessions,
 			active:   3,
-			scroll:   3,
+			strip:    kit.Strip{Scroll: 3},
 		},
 		terminal: sessions[3],
 	}
@@ -798,7 +798,7 @@ func TestActivateTerminalTabPreservesScrollAnchor(t *testing.T) {
 	if !ui.activateTerminalTab(2) {
 		t.Fatal("activateTerminalTab should switch tabs")
 	}
-	if got, want := ui.terminalTabs.scroll, 3; got != want {
+	if got, want := ui.terminalTabs.strip.Scroll, 3; got != want {
 		t.Fatalf("terminal scroll anchor=%d want preserved %d", got, want)
 	}
 }

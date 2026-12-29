@@ -6,6 +6,7 @@ package ui
 import (
 	resources "hexone"
 	"hexone/filesys"
+	"hexone/ui/kit"
 	"image"
 	"image/color"
 	"path/filepath"
@@ -16,11 +17,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"gioui.org/f32"
 	"gioui.org/font"
 	"gioui.org/io/input"
 	"gioui.org/io/key"
-	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/unit"
@@ -307,22 +306,6 @@ func TestSettingsSaveLabelIndicatesDirtyGeneralFilePaneToggles(t *testing.T) {
 	}
 }
 
-func TestSettingsModalFooterClaimsFullWidthForRightAlignedActions(t *testing.T) {
-	ui := NewUI(fm.DefaultConfig())
-	th := material.NewTheme()
-	gtx := layout.Context{
-		Ops:    new(op.Ops),
-		Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1},
-		Constraints: layout.Constraints{
-			Max: image.Pt(500, 60),
-		},
-	}
-
-	if got, want := ui.layoutSettingsModalFooter(th, gtx, &settingsModalState{}).Size.X, 500; got != want {
-		t.Fatalf("settings footer width=%d want %d", got, want)
-	}
-}
-
 func TestSettingsModalHeightTracksWindowWithoutFillingIt(t *testing.T) {
 	gtx := layout.Context{Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}}
 	for _, tc := range []struct {
@@ -339,37 +322,6 @@ func TestSettingsModalHeightTracksWindowWithoutFillingIt(t *testing.T) {
 	}
 }
 
-func TestSettingsModalSaveActionIsAtRightEdge(t *testing.T) {
-	ui := NewUI(fm.DefaultConfig())
-	th := material.NewTheme()
-	st := &settingsModalState{}
-	router := new(input.Router)
-	gtx := layout.Context{
-		Ops:    new(op.Ops),
-		Source: router.Source(),
-		Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1},
-		Constraints: layout.Constraints{
-			Max: image.Pt(500, 60),
-		},
-	}
-	frame := func() bool {
-		clicked := st.saveClick.Clicked(gtx)
-		gtx.Ops.Reset()
-		ui.layoutSettingsModalFooter(th, gtx, st)
-		router.Frame(gtx.Ops)
-		return clicked
-	}
-
-	frame()
-	pos := f32.Pt(470, 12)
-	router.Queue(pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: pos})
-	frame()
-	router.Queue(pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Position: pos})
-	if !frame() {
-		t.Fatal("Save action should occupy the right edge of the settings footer")
-	}
-}
-
 func TestSettingsViewerIntroductionFitsWithoutScrolling(t *testing.T) {
 	ui := NewUI(fm.DefaultConfig())
 	ui.openSettingsModal()
@@ -381,24 +333,13 @@ func TestSettingsViewerIntroductionFitsWithoutScrolling(t *testing.T) {
 	th := material.NewTheme()
 	router := new(input.Router)
 	gtx := layout.Context{
-		Ops:    new(op.Ops),
-		Source: router.Source(),
-		Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1},
-		Constraints: layout.Constraints{
-			Max: image.Pt(744, 444), // 760x460 card after its 8 dp inset.
-		},
+		Ops:         new(op.Ops),
+		Source:      router.Source(),
+		Metric:      unit.Metric{PxPerDp: 1, PxPerSp: 1},
+		Constraints: layout.Exact(image.Pt(776, 476)), // room for a 760x460 card
 	}
 
-	header := ui.layoutSettingsModalHeader(th, gtx, st)
-	gtx.Ops.Reset()
-	footer := ui.layoutSettingsModalFooter(th, gtx, st)
-	bodyH := gtx.Constraints.Max.Y - header.Size.Y - footer.Size.Y - 14
-	if bodyH < 1 {
-		t.Fatalf("invalid settings body height %d", bodyH)
-	}
-	gtx.Ops.Reset()
-	gtx.Constraints = layout.Exact(image.Pt(584, bodyH))
-	ui.layoutSettingsViewerTab(th, gtx, st)
+	ui.layoutSettingsModal(th, gtx)
 	if got := st.viewerTabList.Position.Count; got < 5 {
 		t.Fatalf("viewer introduction and first priority section are cramped: visible sections=%d want at least 5", got)
 	}
@@ -428,17 +369,17 @@ func TestSettingsShiftTabWraps(t *testing.T) {
 func TestSettingsChoiceAnimAllowsEmptyValueSelection(t *testing.T) {
 	now := time.Date(2026, time.March, 20, 12, 0, 0, 0, time.UTC)
 	current := "any"
-	anim := settingsChoiceAnim{}
+	anim := kit.Choice{}
 
-	anim.setValue(&current, "", now)
+	anim.Set(&current, "", now)
 
 	if current != "" {
 		t.Fatalf("current=%q want empty", current)
 	}
-	if !anim.hasPrev || anim.prev != "any" {
-		t.Fatalf("anim previous state=%q hasPrev=%v want any/true", anim.prev, anim.hasPrev)
+	if fill, animating := anim.Fill(now, current, "any"); fill != 1 || !animating {
+		t.Fatalf("previous value has fill=%v animating=%v want 1,true", fill, animating)
 	}
-	fill, animating := anim.fill(now.Add(toolbarAnimDur), current, "")
+	fill, animating := anim.Fill(now.Add(kit.SlideDuration), current, "")
 	if fill != 1 || animating {
 		t.Fatalf("fill=%v animating=%v want 1,false", fill, animating)
 	}
@@ -446,11 +387,11 @@ func TestSettingsChoiceAnimAllowsEmptyValueSelection(t *testing.T) {
 
 func TestSegmentedAnimStateAllowsEmptyPulseKey(t *testing.T) {
 	now := time.Date(2026, time.March, 20, 12, 0, 0, 0, time.UTC)
-	anim := segmentedAnimState{}
+	anim := kit.Anim{}
 
-	anim.setPulse("", now)
+	anim.SetPulse("", now)
 
-	fill, animating := anim.pulseFill(now, "")
+	fill, animating := anim.Pulse(now, "")
 	if fill != 1 || !animating {
 		t.Fatalf("fill=%v animating=%v want 1,true", fill, animating)
 	}
@@ -466,14 +407,11 @@ func TestSettingsStepActiveTabSetsPulse(t *testing.T) {
 	if st.activeTab != "fonts" {
 		t.Fatalf("activeTab=%q want %q", st.activeTab, "fonts")
 	}
-	if st.navPrevTab != "general" {
-		t.Fatalf("navPrevTab=%q want %q", st.navPrevTab, "general")
+	if fill, animating := st.nav.Fill(now, st.activeTab, "general"); fill != 1 || !animating {
+		t.Fatalf("previous tab has fill=%v animating=%v want 1,true", fill, animating)
 	}
-	if st.navPulseKey != "fonts" {
-		t.Fatalf("navPulseKey=%q want %q", st.navPulseKey, "fonts")
-	}
-	if st.navPulseAt != now {
-		t.Fatalf("navPulseAt=%v want %v", st.navPulseAt, now)
+	if fill, animating := st.nav.Pulse(now, "fonts"); fill != 1 || !animating {
+		t.Fatalf("pulse of the new tab=%v animating=%v want 1,true", fill, animating)
 	}
 }
 
@@ -484,9 +422,12 @@ func TestSettingsKeyboardFocusOrderTracksVisibleControls(t *testing.T) {
 		filenameRuleMode: "permissions",
 	}
 
+	st.resetThemeColors()
+
 	got := st.focusOrder()
 	want := []settingsKeyboardFocus{
 		settingsKeyboardFocusNav,
+		settingsKeyboardFocusColorsTheme,
 		settingsKeyboardFocusColorsScope,
 		settingsKeyboardFocusFilenameRuleMode,
 		settingsKeyboardFocusFilenamePermMask,
@@ -679,7 +620,7 @@ func TestSettingsFontRowLabelWidthFitsLongestLabel(t *testing.T) {
 	probe.Font.Weight = font.Medium
 	probe.TextSize = ui.scaleModalFontSize(10)
 	probe.MaxLines = 1
-	measured := measureLabelUnconstrained(gtx, probe).Size.X
+	measured := kit.MeasureLabel(gtx, probe).Size.X
 	if got := ui.settingsFontRowLabelWidth(th, gtx); got < measured {
 		t.Fatalf("font row label width=%d shorter than longest label=%d", got, measured)
 	}
@@ -936,9 +877,12 @@ func TestSettingsKeyboardFocusOrderIncludesViewerControls(t *testing.T) {
 func TestSettingsKeyboardFocusOrderIncludesColorTarget(t *testing.T) {
 	st := &settingsModalState{activeTab: "colors", colorScope: "panes", colorCategory: "normal"}
 
+	st.resetThemeColors()
+
 	got := st.focusOrder()
 	want := []settingsKeyboardFocus{
 		settingsKeyboardFocusNav,
+		settingsKeyboardFocusColorsTheme,
 		settingsKeyboardFocusColorsScope,
 		settingsKeyboardFocusColorsCategory,
 		settingsKeyboardFocusColorsBgPicker,
@@ -955,9 +899,12 @@ func TestSettingsKeyboardFocusOrderIncludesColorTarget(t *testing.T) {
 func TestSettingsKeyboardFocusOrderIncludesTransparentColorToggle(t *testing.T) {
 	st := &settingsModalState{activeTab: "colors", colorScope: "panes", colorCategory: "hover"}
 
+	st.resetThemeColors()
+
 	got := st.focusOrder()
 	want := []settingsKeyboardFocus{
 		settingsKeyboardFocusNav,
+		settingsKeyboardFocusColorsTheme,
 		settingsKeyboardFocusColorsScope,
 		settingsKeyboardFocusColorsCategory,
 		settingsKeyboardFocusColorsBgPicker,
@@ -2107,11 +2054,11 @@ func TestSettingsTabPositionSlidesToAssociations(t *testing.T) {
 	if st.activeTab != "associations" {
 		t.Fatalf("activeTab=%q want %q", st.activeTab, "associations")
 	}
-	if st.navPrevTab != "general" {
-		t.Fatalf("navPrevTab=%q want %q", st.navPrevTab, "general")
+	if fill, animating := st.nav.Fill(now, st.activeTab, "general"); fill != 1 || !animating {
+		t.Fatalf("previous tab has fill=%v animating=%v want 1,true", fill, animating)
 	}
 
-	start, anim := st.tabPosition(now)
+	start, anim := st.nav.Position(now, st.activeTab, settingsTabOrder[:])
 	if !anim {
 		t.Fatal("tabPosition should animate immediately after tab switch")
 	}
@@ -2119,7 +2066,7 @@ func TestSettingsTabPositionSlidesToAssociations(t *testing.T) {
 		t.Fatalf("start position=%v want 0", start)
 	}
 
-	mid, anim := st.tabPosition(now.Add(toolbarAnimDur / 2))
+	mid, anim := st.nav.Position(now.Add(kit.SlideDuration/2), st.activeTab, settingsTabOrder[:])
 	if !anim {
 		t.Fatal("tabPosition should still animate mid-transition")
 	}
@@ -2127,15 +2074,12 @@ func TestSettingsTabPositionSlidesToAssociations(t *testing.T) {
 		t.Fatalf("mid position=%v want between 0 and 5", mid)
 	}
 
-	end, anim := st.tabPosition(now.Add(toolbarAnimDur))
+	end, anim := st.nav.Position(now.Add(kit.SlideDuration), st.activeTab, settingsTabOrder[:])
 	if anim {
 		t.Fatal("tabPosition should stop animating at the end of the transition")
 	}
 	if end != 5 {
 		t.Fatalf("end position=%v want 5", end)
-	}
-	if st.navPrevTab != "" {
-		t.Fatalf("navPrevTab should clear after transition, got %q", st.navPrevTab)
 	}
 }
 
@@ -3023,8 +2967,8 @@ func TestDraftViewerThemeAppliesExplicitOverrides(t *testing.T) {
 	if got := fm.FormatHexColor(theme.Text); got != "#F1E2D3" {
 		t.Fatalf("Text=%q want %q", got, "#F1E2D3")
 	}
-	if contrastScore(theme.PanelBg, theme.Selection) <= 1.45 {
-		t.Fatalf("selection contrast=%0.2f want > 1.45", contrastScore(theme.PanelBg, theme.Selection))
+	if kit.Contrast(theme.PanelBg, theme.Selection) <= 1.45 {
+		t.Fatalf("selection contrast=%0.2f want > 1.45", kit.Contrast(theme.PanelBg, theme.Selection))
 	}
 }
 

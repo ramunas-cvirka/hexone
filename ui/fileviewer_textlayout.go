@@ -4,6 +4,7 @@
 package ui
 
 import (
+	"hexone/ui/kit"
 	"image"
 
 	"gioui.org/font"
@@ -25,7 +26,7 @@ func viewerLineContentRect(ui *UI, th *material.Theme, gtx layout.Context, face 
 		lbl.TextSize = size
 		lbl.MaxLines = 1
 		lbl.Truncator = ""
-		if measured := measureLabelUnconstrained(gtx, lbl).Size.Y; measured > 0 && measured < textH {
+		if measured := kit.MeasureLabel(gtx, lbl).Size.Y; measured > 0 && measured < textH {
 			textH = measured
 		}
 	}

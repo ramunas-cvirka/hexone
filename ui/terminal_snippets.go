@@ -6,8 +6,9 @@ package ui
 import (
 	"fmt"
 	"hexone/fm"
+	"hexone/shells"
+	"hexone/ui/kit"
 	"image"
-	"image/color"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -24,7 +25,6 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
-	"gioui.org/op/paint"
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
@@ -56,7 +56,8 @@ type terminalSnippetEditorState struct {
 	saveClick     widget.Clickable
 	closeClick    widget.Clickable
 	backdropClick widget.Clickable
-	scopeAnim     segmentedAnimState
+	scopeAnim     kit.Choice
+	actionsAnim   kit.Anim
 }
 
 func (ui *UI) toggleTerminalSnippetMenu(now time.Time) {
@@ -85,7 +86,7 @@ func (ui *UI) closeTerminalSnippetMenu() {
 	ui.terminalSnippetMenuOpenedAt = time.Time{}
 	ui.terminalSnippetMenuSelected = -1
 	ui.terminalSnippetMenuHoverID = ""
-	ui.terminalSnippetMenuHoverAnim = segmentedAnimState{}
+	ui.terminalSnippetMenuHoverAnim = kit.Anim{}
 }
 
 func (ui *UI) terminalSnippetContext() terminalSnippetContext {
@@ -94,8 +95,8 @@ func (ui *UI) terminalSnippetContext() terminalSnippetContext {
 	}
 	st := ui.terminal
 	if loc, ok := st.osc7Location(); ok {
-		if terminalOSC7HostIsLocal(loc.Host) {
-			dir := filepath.Clean(terminalOSC7LocalDir(loc.Dir))
+		if shells.IsLocalHost(loc.Host) {
+			dir := filepath.Clean(shells.LocalDir(loc.Dir))
 			return localTerminalSnippetContext(dir)
 		}
 		dir := strings.TrimSpace(loc.Dir)
@@ -404,14 +405,14 @@ func (s *terminalSession) trackCommandInput(data []byte) {
 				command := strings.TrimSpace(string(s.commandDraft))
 				if command != "" && !strings.ContainsAny(command, "\r\n") {
 					s.lastCommand = command
-					if target, ok := parseTerminalSSHCommand(command); ok {
+					if target, ok := shells.ParseSSHCommand(command); ok {
 						s.lastSSHTarget = target
 						s.hasLastSSHTarget = true
 					}
 				}
 			} else if command := s.commandFromScreen(); command != "" && !strings.ContainsAny(command, "\r\n") {
 				s.lastCommand = command
-				if target, ok := parseTerminalSSHCommand(command); ok {
+				if target, ok := shells.ParseSSHCommand(command); ok {
 					s.lastSSHTarget = target
 					s.hasLastSSHTarget = true
 				}
@@ -460,9 +461,9 @@ func (s *terminalSession) trackCommandInput(data []byte) {
 	}
 }
 
-func (s *terminalSession) trackedSSHTarget() (terminalSSHTarget, bool) {
+func (s *terminalSession) trackedSSHTarget() (shells.SSHTarget, bool) {
 	if s == nil {
-		return terminalSSHTarget{}, false
+		return shells.SSHTarget{}, false
 	}
 	s.inputMu.Lock()
 	defer s.inputMu.Unlock()
@@ -757,7 +758,7 @@ func (ui *UI) layoutTerminalSnippetMenuPopup(th *material.Theme, gtx layout.Cont
 		ui.terminalSnippetMenuSelected = 0
 	}
 
-	alpha, slideY, animating := popupOpenProgress(gtx.Now, ui.terminalSnippetMenuOpenedAt)
+	alpha, slideY, animating := kit.Opening(gtx.Now, ui.terminalSnippetMenuOpenedAt)
 	if animating {
 		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(16 * time.Millisecond)})
 	}
@@ -819,29 +820,29 @@ func (ui *UI) layoutTerminalSnippetMenuCard(th *material.Theme, gtx layout.Conte
 	}
 	if hoverID != ui.terminalSnippetMenuHoverID {
 		ui.terminalSnippetMenuHoverID = hoverID
-		ui.terminalSnippetMenuHoverAnim.setHover(hoverID, gtx.Now)
+		ui.terminalSnippetMenuHoverAnim.SetHover(hoverID, gtx.Now)
 		gtx.Execute(op.InvalidateCmd{})
 	}
 	theme := ui.filePanePopupTheme()
-	return fixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
-		dims := fillRoundedClipBox(gtx, gtx.Dp(unit.Dp(filePaneOverlayCornerDp)), scaleColorAlpha(theme.Bg, alpha), scaleColorAlpha(theme.Border, alpha), func(gtx layout.Context) layout.Dimensions {
+	return kit.FixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
+		dims := kit.FillRoundedClip(gtx, gtx.Dp(unit.Dp(filePaneOverlayCornerDp)), kit.Fade(theme.Bg, alpha), kit.Fade(theme.Border, alpha), func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return fixedHeight(gtx, ui.filePaneFavoriteMenuTitleHeight(gtx), func(gtx layout.Context) layout.Dimensions {
+					return kit.FixedHeight(gtx, ui.filePaneFavoriteMenuTitleHeight(gtx), func(gtx layout.Context) layout.Dimensions {
 						return layout.Inset{Left: unit.Dp(7), Right: unit.Dp(7), Top: unit.Dp(3), Bottom: unit.Dp(1)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 							lbl := material.Caption(th, "Snippets")
 							lbl.Font.Typeface = ui.interfaceTypeface()
 							lbl.Font.Weight = font.Medium
 							lbl.TextSize = ui.scaleInterfaceFontSize(9)
-							lbl.Color = scaleColorAlpha(theme.Title, alpha)
+							lbl.Color = kit.Fade(theme.Title, alpha)
 							lbl.MaxLines = 1
 							lbl.Truncator = "…"
-							return layoutVCenteredLabel(gtx, lbl)
+							return kit.CenteredLabel(gtx, lbl)
 						})
 					})
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					hoverFill, animating := ui.terminalSnippetMenuHoverAnim.hoverFill(gtx.Now, "snippet-save-current")
+					hoverFill, animating := ui.terminalSnippetMenuHoverAnim.Hover(gtx.Now, "snippet-save-current")
 					if hoverID == "" && ui.terminalSnippetMenuSelected == 0 && hoverFill < 1 {
 						hoverFill = 1
 					}
@@ -865,11 +866,11 @@ func (ui *UI) layoutTerminalSnippetMenuCard(th *material.Theme, gtx layout.Conte
 						maxRows = 12
 					}
 					ui.terminalSnippetList.Axis = layout.Vertical
-					return fixedHeight(gtx, rowH*maxRows, func(gtx layout.Context) layout.Dimensions {
+					return kit.FixedHeight(gtx, rowH*maxRows, func(gtx layout.Context) layout.Dimensions {
 						return ui.terminalSnippetList.Layout(gtx, len(items), func(gtx layout.Context, index int) layout.Dimensions {
 							item := items[index]
 							id := fmt.Sprintf("snippet:%d", item.configIndex)
-							hoverFill, animating := ui.terminalSnippetMenuHoverAnim.hoverFill(gtx.Now, id)
+							hoverFill, animating := ui.terminalSnippetMenuHoverAnim.Hover(gtx.Now, id)
 							if hoverID == "" && ui.terminalSnippetMenuSelected == index+1 && hoverFill < 1 {
 								hoverFill = 1
 							}
@@ -888,15 +889,15 @@ func (ui *UI) layoutTerminalSnippetMenuCard(th *material.Theme, gtx layout.Conte
 	})
 }
 
-func (ui *UI) layoutTerminalSnippetMenuSeparator(gtx layout.Context, theme filePanePopupTheme, alpha float32) layout.Dimensions {
+func (ui *UI) layoutTerminalSnippetMenuSeparator(gtx layout.Context, theme kit.PopupColors, alpha float32) layout.Dimensions {
 	sepH := ui.filePaneFavoriteMenuSeparatorHeight(gtx)
-	return fixedHeight(gtx, sepH, func(gtx layout.Context) layout.Dimensions {
+	return kit.FixedHeight(gtx, sepH, func(gtx layout.Context) layout.Dimensions {
 		return layout.Inset{Left: unit.Dp(6), Right: unit.Dp(6), Top: unit.Dp(2), Bottom: unit.Dp(2)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			h := gtx.Dp(unit.Dp(1))
 			if h < 1 {
 				h = 1
 			}
-			return fillBgExact(gtx, scaleColorAlpha(theme.Divider, alpha), func(gtx layout.Context) layout.Dimensions {
+			return kit.Fill(gtx, kit.Fade(theme.Divider, alpha), func(gtx layout.Context) layout.Dimensions {
 				return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, h)}
 			})
 		})
@@ -929,144 +930,61 @@ func (ui *UI) layoutTerminalSnippetEditor(th *material.Theme, gtx layout.Context
 	}
 	for st.backdropClick.Clicked(gtx) {
 	}
-	return st.backdropClick.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		defer clip.Rect(image.Rectangle{Max: gtx.Constraints.Max}).Push(gtx.Ops).Pop()
-		paint.FillShape(gtx.Ops, color.NRGBA{A: 130}, clip.Rect(image.Rectangle{Max: gtx.Constraints.Max}).Op())
-		width := gtx.Dp(unit.Dp(500))
-		if width > gtx.Constraints.Max.X-gtx.Dp(unit.Dp(20)) {
-			width = gtx.Constraints.Max.X - gtx.Dp(unit.Dp(20))
-		}
-		macro := op.Record(gtx.Ops)
-		dialog := fixedWidth(gtx, width, func(gtx layout.Context) layout.Dimensions {
-			return fillRoundedBox(gtx, gtx.Dp(unit.Dp(3)), color.NRGBA{R: 20, G: 20, B: 20, A: 252}, color.NRGBA{R: 255, G: 255, B: 255, A: 18}, func(gtx layout.Context) layout.Dimensions {
-				return layout.UniformInset(unit.Dp(7)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return ui.layoutTerminalSnippetEditorBody(th, gtx, st)
-				})
-			})
-		})
-		call := macro.Stop()
-		position := image.Pt((gtx.Constraints.Max.X-dialog.Size.X)/2, (gtx.Constraints.Max.Y-dialog.Size.Y)/2)
-		offset := op.Offset(position).Push(gtx.Ops)
-		call.Add(gtx.Ops)
-		offset.Pop()
-		return layout.Dimensions{Size: gtx.Constraints.Max}
+	return kit.Dialog{Width: 500}.Layout(gtx, &st.backdropClick, func(gtx layout.Context) layout.Dimensions {
+		return ui.layoutTerminalSnippetEditorBody(th, gtx, st)
 	})
 }
 
 func (ui *UI) layoutTerminalSnippetEditorBody(th *material.Theme, gtx layout.Context, st *terminalSnippetEditorState) layout.Dimensions {
-	_, contextDisplay, scopeAvailable := st.selectedContext()
-	editor := func(id, hint string, ed *widget.Editor, height unit.Dp) layout.Widget {
-		return func(gtx layout.Context) layout.Dimensions {
-			style := material.Editor(th, ed, hint)
-			style.Font.Typeface = ui.viewerTypeface()
-			style.TextSize = ui.scaleDialogFontSize(10)
-			style.Color = txtColor
-			style.HintColor = hintColor
-			if st.wantFocus && ed == &st.nameEdit {
+	colors := kit.Colors()
+	style := ui.dialogStyle(th)
+	editor := func(id, hint string, edit *widget.Editor) layout.FlexChild {
+		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			ed := material.Editor(th, edit, hint)
+			ed.Font.Typeface = ui.viewerTypeface()
+			ed.TextSize = style.Sp(kit.BodySize)
+			ed.Color = colors.Text
+			ed.HintColor = colors.TextHint
+			if st.wantFocus && edit == &st.nameEdit {
 				st.wantFocus = false
-				gtx.Execute(key.FocusCmd{Tag: ed})
+				gtx.Execute(key.FocusCmd{Tag: edit})
 			}
-			return ui.layoutEditorWithContextMenu(th, gtx, id, ed, true, func(gtx layout.Context) layout.Dimensions {
-				return layoutNeutralEditorBox(gtx, gtx.Focused(ed), true, func(gtx layout.Context) layout.Dimensions {
-					if height > 0 {
-						return fixedHeight(gtx, gtx.Dp(height), style.Layout)
-					}
-					return style.Layout(gtx)
-				})
+			return ui.layoutEditorWithContextMenu(gtx, id, edit, true, func(gtx layout.Context) layout.Dimensions {
+				return kit.Field(gtx, gtx.Focused(edit), true, ed.Layout)
 			})
-		}
+		})
 	}
-	label := func(text string) layout.Widget {
-		return func(gtx layout.Context) layout.Dimensions {
-			lbl := material.Caption(th, text)
-			lbl.Font.Typeface = ui.interfaceTypeface()
-			lbl.TextSize = ui.scaleDialogFontSize(9)
-			lbl.Color = hintColor
-			return lbl.Layout(gtx)
-		}
+	scope := 0
+	switch st.scope {
+	case fm.TerminalSnippetScopeDirectory:
+		scope = 1
+	case fm.TerminalSnippetScopeRepository:
+		scope = 2
 	}
-	hoverCancel := float32(0)
-	if st.cancelClick.Hovered() {
-		hoverCancel = 1
+	_, where, available := st.selectedContext()
+	if where == "" {
+		where = "Unavailable for the current terminal"
 	}
-	hoverSave := float32(0)
-	if st.saveClick.Hovered() {
-		hoverSave = 1
-	}
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+	return style.Column(gtx, "Save Terminal Snippet", &st.closeClick,
+		style.Actions(&st.actionsAnim,
+			kit.Action{Key: "cancel", Label: "Cancel", Click: &st.cancelClick},
+			kit.Action{Key: "save", Label: "Save", Click: &st.saveClick, Default: true, Disabled: !available || strings.TrimSpace(st.commandEdit.Text()) == ""},
+		),
+		layout.Rigid(style.Caption("Name").Layout),
+		kit.Gap(kit.SpaceXS),
+		editor("terminal-snippet-name", "Deploy staging", &st.nameEdit),
+		kit.Gap(kit.SpaceM),
+		layout.Rigid(style.Caption("Command").Layout),
+		kit.Gap(kit.SpaceXS),
+		editor("terminal-snippet-command", "go test ./...", &st.commandEdit),
+		kit.Gap(kit.SpaceM),
+		layout.Rigid(style.Caption("Scope").Layout),
+		kit.Gap(kit.SpaceXS),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
-				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					title := material.Body1(th, "Save Terminal Snippet")
-					title.Font.Typeface = ui.interfaceTypeface()
-					title.Font.Weight = font.Bold
-					title.TextSize = ui.scaleDialogFontSize(10.5)
-					title.Color = txtColor
-					return title.Layout(gtx)
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return ui.layoutFlatCloseButton(gtx, &st.closeClick, false)
-				}),
-			)
+			return ui.layoutIndexTabs(th, gtx, []string{"Global", "Directory", "Git repository"}, st.scopeClicks[:], scope, &st.scopeAnim, false, false, st.context.directory == "", st.context.repository == "")
 		}),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(3)}.Layout),
-		layout.Rigid(layoutDialogHorizontalDivider),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(5)}.Layout),
-		layout.Rigid(label("Name")),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(1)}.Layout),
-		layout.Rigid(editor("terminal-snippet-name", "Deploy staging", &st.nameEdit, 0)),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(4)}.Layout),
-		layout.Rigid(label("Command")),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(1)}.Layout),
-		layout.Rigid(editor("terminal-snippet-command", "go test ./...", &st.commandEdit, 0)),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(5)}.Layout),
-		layout.Rigid(label("Scope")),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(2)}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			active := 0
-			if st.scope == fm.TerminalSnippetScopeDirectory {
-				active = 1
-			} else if st.scope == fm.TerminalSnippetScopeRepository {
-				active = 2
-			}
-			return ui.layoutMultiRenameTabs(th, gtx, []string{"Global", "Directory", "Git repository"}, st.scopeClicks[:], active, &st.scopeAnim, "terminal-snippet-scope", false, false, st.context.directory == "", st.context.repository == "")
-		}),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(3)}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			if contextDisplay == "" {
-				contextDisplay = "Unavailable for the current terminal"
-			}
-			lbl := material.Caption(th, contextDisplay)
-			lbl.Font.Typeface = ui.interfaceTypeface()
-			lbl.TextSize = ui.scaleDialogFontSize(8)
-			lbl.Color = hintColor
-			lbl.MaxLines = 1
-			lbl.Truncator = "…"
-			return lbl.Layout(gtx)
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			if st.lastErr == "" {
-				return layout.Dimensions{}
-			}
-			lbl := material.Caption(th, st.lastErr)
-			lbl.Font.Typeface = ui.interfaceTypeface()
-			lbl.TextSize = ui.scaleDialogFontSize(9)
-			lbl.Color = color.NRGBA{R: 220, G: 140, B: 140, A: 255}
-			return layout.Inset{Top: unit.Dp(3)}.Layout(gtx, lbl.Layout)
-		}),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(5)}.Layout),
-		layout.Rigid(layoutDialogHorizontalDivider),
-		layout.Rigid(layout.Spacer{Height: unit.Dp(4)}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return ui.layoutDialogActionPair(
-					th, gtx,
-					&st.cancelClick, "Cancel", hoverCancel, 0, false,
-					&st.saveClick, "Save", hoverSave, 0, !scopeAvailable || strings.TrimSpace(st.commandEdit.Text()) == "",
-					dialogActionVisualState{},
-					dialogActionVisualState{Default: true},
-				)
-			})
-		}),
+		kit.Gap(kit.SpaceS),
+		layout.Rigid(style.OneLine(where, kit.CaptionSize, colors.TextHint).Layout),
+		kit.When(st.lastErr != "", kit.SpaceM, style.Error(st.lastErr).Layout),
 	)
 }

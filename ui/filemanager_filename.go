@@ -6,6 +6,7 @@ package ui
 import (
 	"hexone/filesys"
 	"hexone/fm"
+	"hexone/ui/kit"
 	"image/color"
 	"strings"
 	"sync"
@@ -166,6 +167,7 @@ func newFilePaneFilenameTheme(cfg *fm.Config) filePaneFilenameTheme {
 		cfg = fm.DefaultConfig()
 	}
 	theme := filePaneFilenameTheme{}
+	palette := filePanePaletteFromConfig(cfg)
 	if len(cfg.Colors.Filenames.AgeRules) > 0 {
 		theme.ageRules = make([]filePaneFilenameAgeRule, 0, len(cfg.Colors.Filenames.AgeRules))
 		for _, rule := range cfg.Colors.Filenames.AgeRules {
@@ -173,7 +175,7 @@ func newFilePaneFilenameTheme(cfg *fm.Config) filePaneFilenameTheme {
 			if !ok || maxAge <= 0 {
 				continue
 			}
-			visual := parseFilePaneFilenameVisual(rule.Text, rule.Icon)
+			visual := parseFilePaneFilenameVisual(rule.Text, rule.Icon, palette)
 			if !visual.hasColor && visual.iconKey == "" {
 				continue
 			}
@@ -191,7 +193,7 @@ func newFilePaneFilenameTheme(cfg *fm.Config) filePaneFilenameTheme {
 			if suffix == "" {
 				continue
 			}
-			visual := parseFilePaneFilenameVisual(rule.Text, rule.Icon)
+			visual := parseFilePaneFilenameVisual(rule.Text, rule.Icon, palette)
 			if !visual.hasColor && visual.iconKey == "" {
 				continue
 			}
@@ -209,7 +211,7 @@ func newFilePaneFilenameTheme(cfg *fm.Config) filePaneFilenameTheme {
 			if !ok {
 				continue
 			}
-			visual := parseFilePaneFilenameVisual(rule.Text, rule.Icon)
+			visual := parseFilePaneFilenameVisual(rule.Text, rule.Icon, palette)
 			if !visual.hasColor && visual.iconKey == "" {
 				continue
 			}
@@ -226,7 +228,7 @@ func newFilePaneFilenameTheme(cfg *fm.Config) filePaneFilenameTheme {
 			if fm.NormalizeFilenamePermissions(rule.Permissions) == "" {
 				continue
 			}
-			visual := parseFilePaneFilenameVisual(rule.Text, rule.Icon)
+			visual := parseFilePaneFilenameVisual(rule.Text, rule.Icon, palette)
 			if !visual.hasColor && visual.iconKey == "" {
 				continue
 			}
@@ -239,11 +241,16 @@ func newFilePaneFilenameTheme(cfg *fm.Config) filePaneFilenameTheme {
 	return theme
 }
 
-func parseFilePaneFilenameVisual(textHex, iconKey string) filePaneFilenameVisual {
+// parseFilePaneFilenameVisual reads a rule. Its colour may have been chosen for
+// a dark pane, where names are pale, so a light one gets a deeper shade of it.
+func parseFilePaneFilenameVisual(textHex, iconKey string, palette filePanePalette) filePaneFilenameVisual {
 	visual := filePaneFilenameVisual{
 		iconKey: fm.NormalizeFilenameIcon(iconKey),
 	}
 	if c, ok := fm.ParseHexColor(textHex); ok {
+		if kit.Luminance(palette.PaneBg) > kit.Luminance(palette.PaneFg) {
+			c = kit.Readable(c, palette.PaneBg, 4.5)
+		}
 		visual.color = c
 		visual.hasColor = true
 	}

@@ -5,6 +5,8 @@ package ui
 
 import (
 	"fmt"
+	"hexone/ui/highlight"
+	"hexone/ui/kit"
 	"image"
 	"image/color"
 	"math"
@@ -32,16 +34,14 @@ type streamOutputView struct {
 	lineRunes     []int
 	lineWidths    []int
 	tabCols       int
-	syntax        viewerSyntaxDocument
+	syntax        highlight.Document
 	totalBytes    int
 	maxCols       int
 	topLine       int
 	visibleLines  int
-	scrollCarry   float32
+	wheel         kit.Wheel
 	hCol          int
-	visualTop     float32
-	visualReady   bool
-	visualAt      time.Time
+	glide         kit.Glide // of topLine, in lines
 	displayTop    int
 	displayY      int
 	displayCount  int
@@ -132,9 +132,6 @@ const (
 	streamTooltipInsetYDp    = 3
 	streamTooltipMinWidthDp  = 72
 	streamTooltipMinHeightDp = 18
-	streamSmoothTick         = 16 * time.Millisecond
-	streamSmoothTau          = 28 * time.Millisecond
-	streamSmoothSnapEpsilon  = 0.02
 	streamSmoothJumpLines    = 6
 )
 
@@ -152,7 +149,7 @@ func (v *streamOutputView) SetContent(raw string) {
 	oldTotal := len(v.lines)
 	oldTop := v.topLine
 	v.lines = splitStreamLines(raw)
-	v.clearSyntax()
+	v.syntax = highlight.Document{}
 	v.rebuildLineOffsets()
 	newTotal := len(v.lines)
 	if oldTotal > 1 && newTotal > 1 {
@@ -171,13 +168,12 @@ func (v *streamOutputView) SetContentAfterTrim(raw, removedPrefix string, follow
 	}
 	oldTop := v.topLine
 	oldDragTop := v.dragTopLine
-	oldVisual := v.visualTop
-	visualReady := v.visualReady
+	glide := v.glide
 	removedLines := strings.Count(removedPrefix, "\n")
 	removedBytes := len(removedPrefix)
 
 	v.lines = splitStreamLines(raw)
-	v.clearSyntax()
+	v.syntax = highlight.Document{}
 	v.rebuildLineOffsets()
 	v.shiftSelectionAfterPrefixTrim(removedBytes)
 	if followBottom {
@@ -187,13 +183,11 @@ func (v *streamOutputView) SetContentAfterTrim(raw, removedPrefix string, follow
 
 	v.topLine = oldTop - removedLines
 	v.dragTopLine = oldDragTop - removedLines
-	if visualReady {
-		v.visualTop = oldVisual - float32(removedLines)
-		v.visualReady = true
-		v.visualAt = time.Time{}
+	if glide.Ready {
+		v.glide.JumpTo(glide.Pos - float64(removedLines))
 	}
 	v.clampTop()
-	if !visualReady {
+	if !glide.Ready {
 		v.resetVisualTop()
 	} else {
 		v.updateDisplayState()
@@ -209,9 +203,7 @@ func (v *streamOutputView) maxTopLine() int {
 }
 
 func (v *streamOutputView) syncVisualTop() {
-	v.visualTop = float32(v.topLine)
-	v.visualReady = true
-	v.visualAt = time.Time{}
+	v.glide.JumpTo(float64(v.topLine))
 	v.updateDisplayState()
 }
 
@@ -220,145 +212,29 @@ func (v *streamOutputView) resetVisualTop() {
 	v.syncVisualTop()
 }
 
-func (v *streamOutputView) smoothJumpThreshold() float32 {
-	limit := float32(streamSmoothJumpLines)
-	if visible := float32(v.visibleLines) * 0.75; visible > limit {
-		limit = visible
-	}
-	return limit
-}
-
 func (v *streamOutputView) selectionAutoScrollActive() bool {
 	return v.autoScrollActive && v.selectingText
 }
 
 func (v *streamOutputView) updateDisplayState() {
 	total := v.totalRows()
-	if total <= 0 {
-		v.displayTop = 0
+	if total > 0 && (v.visibleLines < 1 || v.lineH <= 0) {
+		// Not measured yet: everything from the top line on.
+		v.displayTop = min(max(v.topLine, 0), v.maxTopLine())
 		v.displayY = 0
-		v.displayCount = 0
+		v.displayCount = max(total-v.displayTop, 1)
 		return
 	}
-	if v.visibleLines < 1 || v.lineH <= 0 {
-		v.displayTop = v.topLine
-		if v.displayTop < 0 {
-			v.displayTop = 0
-		}
-		if maxTop := v.maxTopLine(); v.displayTop > maxTop {
-			v.displayTop = maxTop
-		}
-		v.displayY = 0
-		v.displayCount = total - v.displayTop
-		if v.displayCount < 1 {
-			v.displayCount = 1
-		}
-		return
-	}
-
-	visualTop := float32(v.topLine)
-	if v.visualReady {
-		visualTop = v.visualTop
-	}
-	maxTop := float32(v.maxTopLine())
-	if visualTop < 0 {
-		visualTop = 0
-	}
-	if visualTop > maxTop {
-		visualTop = maxTop
-	}
-	top := int(math.Floor(float64(visualTop)))
-	frac := visualTop - float32(top)
-	if frac < 0 {
-		frac = 0
-	}
-	if frac > 0 && top >= int(maxTop) {
-		top = int(maxTop)
-		frac = 0
-	}
-
-	offsetY := 0
-	if frac > 0 {
-		offsetY = -int(math.Round(float64(frac * float32(v.lineH))))
-		if offsetY <= -v.lineH {
-			offsetY = 0
-			top++
-		}
-	}
-	if top < 0 {
-		top = 0
-	}
-	if max := v.maxTopLine(); top > max {
-		top = max
-		offsetY = 0
-	}
-
-	count := total - top
-	maxRows := v.visibleLines
-	if offsetY < 0 && top+maxRows < total {
-		maxRows++
-	}
-	if count > maxRows {
-		count = maxRows
-	}
-	if count < 1 {
-		count = 1
-	}
-	v.displayTop = top
-	v.displayY = offsetY
-	v.displayCount = count
+	shown := v.glide.Shown(float64(v.topLine), float64(v.maxTopLine()))
+	top, offset, count := kit.Rows(shown, v.lineH, v.visibleLines, int64(total))
+	v.displayTop, v.displayY, v.displayCount = int(top), offset, count
 }
 
 func (v *streamOutputView) prepareVisualScroll(now time.Time, smooth bool) bool {
-	target := float32(v.topLine)
-	if !v.visualReady {
-		v.visualTop = target
-		v.visualReady = true
-		v.visualAt = now
-		v.updateDisplayState()
-		return false
-	}
-	if !smooth || v.dragging || v.hDragging || v.selectingText || v.cancelPending {
-		v.visualTop = target
-		v.visualAt = now
-		v.updateDisplayState()
-		return false
-	}
-	if float32Abs(target-v.visualTop) > v.smoothJumpThreshold() {
-		v.visualTop = target
-		v.visualAt = now
-		v.updateDisplayState()
-		return false
-	}
-
-	if v.visualAt.IsZero() {
-		v.visualAt = now
-	}
-	dt := now.Sub(v.visualAt)
-	if dt < 0 {
-		dt = 0
-	}
-	if dt > 120*time.Millisecond {
-		v.visualTop = target
-		v.visualAt = now
-		v.updateDisplayState()
-		return false
-	}
-	if dt == 0 && target != v.visualTop {
-		dt = streamSmoothTick
-	}
-	if dt > 0 {
-		blend := float32(1 - math.Exp(-float64(dt)/float64(streamSmoothTau)))
-		v.visualTop += (target - v.visualTop) * clamp01(blend)
-	}
-	v.visualAt = now
-	if float32Abs(target-v.visualTop) < streamSmoothSnapEpsilon {
-		v.visualTop = target
-		v.updateDisplayState()
-		return false
-	}
+	smooth = smooth && !v.dragging && !v.hDragging && !v.selectingText && !v.cancelPending
+	moving := v.glide.Follow(float64(v.topLine), now, glideReach(smooth, streamSmoothJumpLines, v.visibleLines))
 	v.updateDisplayState()
-	return true
+	return moving
 }
 
 func (v *streamOutputView) ensureTextMetrics(ui *UI, th *material.Theme, gtx layout.Context, tightLines bool) {
@@ -477,14 +353,7 @@ func (v *streamOutputView) clampTop() {
 	if v.dragTopLine > maxTop {
 		v.dragTopLine = maxTop
 	}
-	if v.visualReady {
-		if v.visualTop < 0 {
-			v.visualTop = 0
-		}
-		if v.visualTop > float32(maxTop) {
-			v.visualTop = float32(maxTop)
-		}
-	}
+	v.glide.Limit(float64(maxTop))
 	v.clampSelection()
 }
 
@@ -1467,7 +1336,7 @@ func measureTypefaceCharWidthAt(th *material.Theme, gtx layout.Context, face fon
 		lbl.TextSize = size
 		lbl.MaxLines = 1
 		lbl.Truncator = ""
-		return measureLabelUnconstrained(gtx, lbl).Size.X
+		return kit.MeasureLabel(gtx, lbl).Size.X
 	}
 
 	cw := fallback
@@ -1509,7 +1378,7 @@ func measureTypefaceCharAdvanceAt(th *material.Theme, gtx layout.Context, face f
 		lbl.TextSize = size
 		lbl.MaxLines = 1
 		lbl.Truncator = ""
-		return measureLabelUnconstrained(gtx, lbl).Size.X
+		return kit.MeasureLabel(gtx, lbl).Size.X
 	}
 
 	const sampleCount = 32
@@ -1545,7 +1414,7 @@ func measureTypefaceLineHeightAt(th *material.Theme, gtx layout.Context, face fo
 	lbl.TextSize = size
 	lbl.MaxLines = 1
 	lbl.Truncator = ""
-	h := measureLabelUnconstrained(gtx, lbl).Size.Y + gtx.Dp(unit.Dp(2))
+	h := kit.MeasureLabel(gtx, lbl).Size.Y + gtx.Dp(unit.Dp(2))
 	if h < 12 {
 		return 12
 	}
@@ -1595,20 +1464,7 @@ func (v *streamOutputView) scrollByDelta(delta float32) {
 	} else if delta < -3 {
 		delta = -3
 	}
-	if (delta > 0 && v.scrollCarry < 0) || (delta < 0 && v.scrollCarry > 0) {
-		v.scrollCarry = 0
-	}
-	v.scrollCarry += delta
-
-	steps := 0
-	for v.scrollCarry >= 1 {
-		steps++
-		v.scrollCarry -= 1
-	}
-	for v.scrollCarry <= -1 {
-		steps--
-		v.scrollCarry += 1
-	}
+	steps := v.wheel.Steps(delta)
 	if steps == 0 {
 		return
 	}
@@ -1744,93 +1600,18 @@ func (v *streamOutputView) computeScrollbar(size image.Point, viewportH, scrollb
 	if size.X <= 0 || viewportH <= 0 || scrollbarW <= 0 {
 		return
 	}
-	total := v.totalRows()
-	if total <= 0 {
-		total = 1
-	}
-	visible := v.visibleLines
-	if visible < 1 {
-		visible = 1
-	}
-	if visible > total {
-		visible = total
-	}
-	maxTop := total - visible
-	if maxTop < 0 {
-		maxTop = 0
-	}
-
-	trackX := size.X - scrollbarW
-	if trackX < 0 {
-		trackX = 0
-	}
-	v.trackRect = image.Rect(trackX, 0, size.X, viewportH)
-
+	v.trackRect = image.Rect(max(size.X-scrollbarW, 0), 0, size.X, viewportH)
 	v.clampTop()
-	topForThumb := float32(v.topLine)
+	top := v.glide.Shown(float64(v.topLine), float64(v.maxTopLine()))
 	if v.dragging {
-		topForThumb = float32(v.dragTopLine)
-	} else if v.visualReady {
-		topForThumb = v.visualTop
+		top = float64(v.dragTopLine)
 	}
-	if topForThumb < 0 {
-		topForThumb = 0
-	}
-	if topForThumb > float32(maxTop) {
-		topForThumb = float32(maxTop)
-	}
-
-	v.thumbRect = viewerScrollbarThumbForScroll(v.trackRect, visible, total, float64(topForThumb), true)
+	v.thumbRect = kit.Thumb(v.trackRect, layout.Vertical, int64(max(v.visibleLines, 1)), int64(max(v.totalRows(), 1)), top)
 }
 
 func (v *streamOutputView) estimatedTopFromDragY(y, grabY int) int {
-	total := v.totalRows()
-	if total <= 0 {
-		return 0
-	}
-	visible := v.visibleLines
-	if visible < 1 {
-		visible = 1
-	}
-	maxTop := total - visible
-	if maxTop <= 0 {
-		return 0
-	}
-	track := v.trackRect
-	thumb := v.thumbRect
-	maxTravel := track.Dy() - thumb.Dy()
-	if maxTravel <= 0 {
-		return 0
-	}
-	if grabY < 0 {
-		grabY = 0
-	}
-	if grabY > thumb.Dy() {
-		grabY = thumb.Dy()
-	}
-	dragY := y - track.Min.Y - grabY
-	if dragY < 0 {
-		dragY = 0
-	}
-	if dragY > maxTravel {
-		dragY = maxTravel
-	}
-	ratio := float32(dragY) / float32(maxTravel)
-	top := int(ratio*float32(maxTop) + 0.5)
-	if top < 0 {
-		top = 0
-	}
-	if top > maxTop {
-		top = maxTop
-	}
-	return top
-}
-
-func (v *streamOutputView) verticalThumbGrabY(pos image.Point) int {
-	if thumb := v.thumbRect; thumb.Dy() > 0 && viewerPointInRect(pos, thumb) {
-		return pos.Y - thumb.Min.Y
-	}
-	return v.thumbRect.Dy() / 2
+	at, _ := kit.ThumbDrag(v.trackRect, v.thumbRect, layout.Vertical, image.Pt(0, y), grabY)
+	return int(math.Round(at * float64(v.maxTopLine())))
 }
 
 func (v *streamOutputView) computeHorizontalScrollbar(size image.Point, barH int) {
@@ -1874,50 +1655,12 @@ func (v *streamOutputView) computeHorizontalScrollbar(size image.Point, barH int
 	if left > maxH {
 		left = maxH
 	}
-	v.hThumbRect = viewerScrollbarThumbForScroll(v.hTrackRect, visible, total, float64(left), false)
+	v.hThumbRect = kit.Thumb(v.hTrackRect, layout.Horizontal, int64(visible), int64(total), float64(left))
 }
 
 func (v *streamOutputView) estimatedHColFromDragX(x, grabX int) int {
-	track := v.hTrackRect
-	thumb := v.hThumbRect
-	textW := v.textRect.Dx()
-	maxH := v.maxHCol(textW)
-	if track.Dx() <= 0 || thumb.Dx() <= 0 || maxH <= 0 {
-		return 0
-	}
-	maxTravel := track.Dx() - thumb.Dx()
-	if maxTravel <= 0 {
-		return 0
-	}
-	if grabX < 0 {
-		grabX = 0
-	}
-	if grabX > thumb.Dx() {
-		grabX = thumb.Dx()
-	}
-	dragX := x - track.Min.X - grabX
-	if dragX < 0 {
-		dragX = 0
-	}
-	if dragX > maxTravel {
-		dragX = maxTravel
-	}
-	ratio := float32(dragX) / float32(maxTravel)
-	col := int(ratio*float32(maxH) + 0.5)
-	if col < 0 {
-		col = 0
-	}
-	if col > maxH {
-		col = maxH
-	}
-	return col
-}
-
-func (v *streamOutputView) horizontalThumbGrabX(pos image.Point) int {
-	if thumb := v.hThumbRect; thumb.Dx() > 0 && viewerPointInRect(pos, thumb) {
-		return pos.X - thumb.Min.X
-	}
-	return v.hThumbRect.Dx() / 2
+	at, _ := kit.ThumbDrag(v.hTrackRect, v.hThumbRect, layout.Horizontal, image.Pt(x, 0), grabX)
+	return int(math.Round(at * float64(v.maxHCol(v.textRect.Dx()))))
 }
 
 func splitStreamLines(raw string) []string {
@@ -2024,7 +1767,7 @@ func (ui *UI) layoutStreamOutputView(th *material.Theme, gtx layout.Context, st 
 	v.computeScrollbar(size, textH, scrollbarW)
 	v.computeHorizontalScrollbar(size, hbarH)
 	if animating {
-		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(streamSmoothTick)})
+		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(kit.GlideTick)})
 	}
 	if v.autoScrollActive && !v.autoScrollAt.IsZero() {
 		gtx.Execute(op.InvalidateCmd{At: v.autoScrollAt})
@@ -2105,7 +1848,7 @@ func (ui *UI) handleStreamOutputEvents(gtx layout.Context, st *fileViewerState) 
 				v.stopTextSelectionDrag()
 				v.dragging = true
 				v.dragID = pe.PointerID
-				v.dragGrabY = v.verticalThumbGrabY(pos)
+				v.dragGrabY = kit.ThumbGrab(v.thumbRect, layout.Vertical, pos)
 				v.applyVerticalScrollbarDrag(v.estimatedTopFromDragY(pos.Y, v.dragGrabY))
 				gtx.Execute(pointer.GrabCmd{Tag: &v.pointerTag, ID: pe.PointerID})
 				gtx.Execute(op.InvalidateCmd{})
@@ -2116,7 +1859,7 @@ func (ui *UI) handleStreamOutputEvents(gtx layout.Context, st *fileViewerState) 
 				v.stopTextSelectionDrag()
 				v.hDragging = true
 				v.hDragID = pe.PointerID
-				v.hDragGrabX = v.horizontalThumbGrabX(pos)
+				v.hDragGrabX = kit.ThumbGrab(v.hThumbRect, layout.Horizontal, pos)
 				v.hDragCol = v.estimatedHColFromDragX(pos.X, v.hDragGrabX)
 				v.hCol = v.hDragCol
 				v.clampHCol(v.textRect.Dx())
@@ -2279,7 +2022,7 @@ func (ui *UI) drawStreamOutputLineNumbers(th *material.Theme, gtx layout.Context
 		return
 	}
 	theme := ui.fileViewerTheme()
-	background := mixNRGBA(theme.PanelBg, theme.HeaderBg, 0.22)
+	background := kit.Mix(theme.PanelBg, theme.HeaderBg, 0.22)
 	background.A = 0xff
 	paint.FillShape(gtx.Ops, background, clip.Rect(gutter).Op())
 	dividerW := max(1, gtx.Dp(unit.Dp(1)))
@@ -2306,7 +2049,7 @@ func (ui *UI) drawStreamOutputLineNumbers(th *material.Theme, gtx layout.Context
 			continue
 		}
 		if row.line == currentLine {
-			highlight := mixNRGBA(background, theme.Selection, 0.32)
+			highlight := kit.Mix(background, theme.Selection, 0.32)
 			highlight.A = 0xff
 			paint.FillShape(gtx.Ops, highlight, clip.Rect(image.Rect(gutter.Min.X, y, gutter.Max.X-dividerW, y+lineHeight)).Op())
 		}
@@ -2332,7 +2075,7 @@ func (ui *UI) drawStreamOutputLineNumbers(th *material.Theme, gtx layout.Context
 			label.MaxLines = 1
 			label.Truncator = ""
 			offset := op.Offset(image.Pt(x, y)).Push(gtx.Ops)
-			_ = layoutVCenteredLabel(lineGTX, label)
+			_ = kit.CenteredLabel(lineGTX, label)
 			offset.Pop()
 		}
 		y += lineHeight
@@ -2453,7 +2196,7 @@ func (ui *UI) drawStreamOutputText(th *material.Theme, gtx layout.Context, st *f
 				}
 			}
 		}
-		if spans, ok := v.syntaxLine(lineIndex); ok && len(spans) > 0 {
+		if spans, ok := v.syntax.Line(lineIndex); ok && len(spans) > 0 {
 			rowTextW := textW
 			if v.wrapEnabled {
 				rowTextW = v.textPad + v.colOffsetPx(visualRow.to-visualRow.from)
@@ -2481,11 +2224,11 @@ func (ui *UI) drawStreamOutputPlainLine(th *material.Theme, gtx layout.Context, 
 		lbl.Color = textColor
 		lbl.MaxLines = 1
 		lbl.Truncator = ""
-		return layoutVCenteredLabel(gtx, lbl)
+		return kit.CenteredLabel(gtx, lbl)
 	}(gtx)
 }
 
-func (ui *UI) drawStreamOutputSyntaxLine(th *material.Theme, gtx layout.Context, v *streamOutputView, line, fallback string, spans []viewerSyntaxSpan, hCol, textW int, face font.Typeface, size unit.Sp, weight font.Weight, theme fileViewerTheme) {
+func (ui *UI) drawStreamOutputSyntaxLine(th *material.Theme, gtx layout.Context, v *streamOutputView, line, fallback string, spans []highlight.Span, hCol, textW int, face font.Typeface, size unit.Sp, weight font.Weight, theme fileViewerTheme) {
 	drawFallback := func() {
 		offset := op.Offset(image.Pt(v.textPad, 0)).Push(gtx.Ops)
 		ui.drawStreamOutputPlainLine(th, gtx, fallback, face, size, weight, theme.Text)
@@ -2508,8 +2251,8 @@ func (ui *UI) drawStreamOutputSyntaxLine(th *material.Theme, gtx layout.Context,
 		// Byte offsets are the span's anchor into the line; its recorded columns
 		// are rune indices, which differ from display columns once tabs are in
 		// play, so derive the columns from the bytes instead.
-		spanFrom := v.colAtByte(line, span.byteStart)
-		spanTo := v.colAtByte(line, span.byteEnd)
+		spanFrom := v.colAtByte(line, span.ByteStart)
+		spanTo := v.colAtByte(line, span.ByteEnd)
 		if spanTo <= hCol {
 			continue
 		}
@@ -2527,7 +2270,7 @@ func (ui *UI) drawStreamOutputSyntaxLine(th *material.Theme, gtx layout.Context,
 		if visibleTo <= visibleFrom {
 			continue
 		}
-		byteFrom, byteTo := span.byteStart, span.byteEnd
+		byteFrom, byteTo := span.ByteStart, span.ByteEnd
 		if visibleFrom > spanFrom {
 			byteFrom = v.byteAtCol(line, visibleFrom)
 		}
@@ -2548,7 +2291,7 @@ func (ui *UI) drawStreamOutputSyntaxLine(th *material.Theme, gtx layout.Context,
 			break
 		}
 		offset := op.Offset(image.Pt(x, 0)).Push(gtx.Ops)
-		ui.drawStreamOutputPlainLine(th, gtx, segment, face, size, weight, viewerSyntaxColor(theme, span.role))
+		ui.drawStreamOutputPlainLine(th, gtx, segment, face, size, weight, highlight.ColorOf(theme.syntaxColors(), span.Role))
 		offset.Pop()
 		drew = true
 	}
@@ -2557,17 +2300,17 @@ func (ui *UI) drawStreamOutputSyntaxLine(th *material.Theme, gtx layout.Context,
 	}
 }
 
-func viewerSyntaxSpansFitLine(line string, spans []viewerSyntaxSpan) bool {
+func viewerSyntaxSpansFitLine(line string, spans []highlight.Span) bool {
 	cols := utf8.RuneCountInString(line)
 	for _, span := range spans {
-		if span.byteStart < 0 || span.byteEnd <= span.byteStart || span.byteEnd > len(line) ||
-			span.colStart < 0 || span.colEnd <= span.colStart || span.colEnd > cols {
+		if span.ByteStart < 0 || span.ByteEnd <= span.ByteStart || span.ByteEnd > len(line) ||
+			span.ColStart < 0 || span.ColEnd <= span.ColStart || span.ColEnd > cols {
 			return false
 		}
-		if span.byteStart < len(line) && !utf8.RuneStart(line[span.byteStart]) {
+		if span.ByteStart < len(line) && !utf8.RuneStart(line[span.ByteStart]) {
 			return false
 		}
-		if span.byteEnd < len(line) && !utf8.RuneStart(line[span.byteEnd]) {
+		if span.ByteEnd < len(line) && !utf8.RuneStart(line[span.ByteEnd]) {
 			return false
 		}
 	}
@@ -2657,7 +2400,7 @@ func (ui *UI) drawStreamOutputTooltip(th *material.Theme, gtx layout.Context, st
 	cgtx := gtx
 	cgtx.Constraints = layout.Exact(image.Pt(boxW, boxH))
 	offset := op.Offset(image.Pt(x, y)).Push(gtx.Ops)
-	_ = fillRoundedBox(
+	_ = kit.FillRounded(
 		cgtx,
 		cgtx.Dp(unit.Dp(6)),
 		theme.TooltipBg,
@@ -2671,7 +2414,7 @@ func (ui *UI) drawStreamOutputTooltip(th *material.Theme, gtx layout.Context, st
 			}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				lbl := ui.streamOutputTooltipLabel(th, msg)
 				lbl.Color = theme.TooltipText
-				return layoutVCenteredLabel(gtx, lbl)
+				return kit.CenteredLabel(gtx, lbl)
 			})
 		},
 	)
@@ -2680,7 +2423,7 @@ func (ui *UI) drawStreamOutputTooltip(th *material.Theme, gtx layout.Context, st
 
 func (ui *UI) measureStreamOutputTooltipBox(th *material.Theme, gtx layout.Context, msg string, maxBoxW int) image.Point {
 	lbl := ui.streamOutputTooltipLabel(th, msg)
-	textDims := measureLabelUnconstrained(gtx, lbl).Size
+	textDims := kit.MeasureLabel(gtx, lbl).Size
 	fontPx := gtx.Sp(scaleThemeFontSize(th, 9))
 	if fontPx < 8 {
 		fontPx = 8

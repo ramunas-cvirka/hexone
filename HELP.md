@@ -445,6 +445,8 @@ Hexone embeds four Nerd Font Mono families, so portable builds do not need exter
 - JetBrainsMono Nerd Font Mono
 - Iosevka Nerd Font Mono
 
+Use `Settings -> Colors -> Theme` to choose between `Dark`, `Medium` (cream text on golden brown) and `Light` (dark text on a warm yellow). The same choice is `colors.theme` in `hexone.yaml` (`dark`, `medium` or `light`). Colors you set yourself stay as they are in every theme.
+
 Use `Settings -> Fonts` to choose the family and size independently for interface controls, file panes, tabs, the internal viewer, and the terminal. The interface font covers menus, tools, and dialogs, so pane text can be enlarged without distorting them.
 
 On Linux, the writable config files live under `~/.config/hexone/`.

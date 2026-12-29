@@ -4,6 +4,7 @@
 package ui
 
 import (
+	"hexone/ui/kit"
 	"image"
 	"testing"
 
@@ -26,7 +27,7 @@ func TestLayoutVCenteredLabelLowersBaselineInTallCell(t *testing.T) {
 	lbl.Alignment = text.Start
 
 	rawDims := lbl.Layout(rawGtx)
-	centeredDims := layoutVCenteredLabel(centeredGtx, lbl)
+	centeredDims := kit.CenteredLabel(centeredGtx, lbl)
 
 	if centeredDims.Size != rawDims.Size {
 		t.Fatalf("centered size = %v, want raw size %v", centeredDims.Size, rawDims.Size)
@@ -43,7 +44,7 @@ func TestLayoutInkVCenteredLabelKeepsStableCell(t *testing.T) {
 	lbl.TextSize = unit.Sp(11)
 	lbl.MaxLines = 1
 
-	dims := layoutInkVCenteredLabel(gtx, lbl)
+	dims := kit.InkCenteredLabel(gtx, lbl)
 	if got, want := dims.Size, image.Pt(24, 18); got != want {
 		t.Fatalf("ink-centered label size=%v want %v", got, want)
 	}
